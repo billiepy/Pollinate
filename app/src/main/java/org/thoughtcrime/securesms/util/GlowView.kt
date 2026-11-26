@@ -222,6 +222,11 @@ class MessageBubbleView : androidx.constraintlayout.widget.ConstraintLayout, Glo
         }
     var cornerRadius: Float = 0f
     var numShadowRenders: Int = 0
+    var isOutgoing: Boolean = false
+    var isStartOfCluster: Boolean = true
+    var isEndOfCluster: Boolean = true
+
+    private val bubblePath = android.graphics.Path()
 
     private val paint: Paint by lazy {
         val result = Paint()
@@ -251,12 +256,92 @@ class MessageBubbleView : androidx.constraintlayout.widget.ConstraintLayout, Glo
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
 
-        (0 until numShadowRenders).forEach {
-            c.drawRoundRect(0f, 0f, w, h, cornerRadius, cornerRadius, shadowPaint)
+        val rBase = if (cornerRadius > 0f) cornerRadius else toPx(18, resources).toFloat()
+        val tailW = toPx(6, resources).toFloat()
+        val bodyLeft = if (isOutgoing) 0f else tailW
+        val bodyRight = if (isOutgoing) w - tailW else w
+        val bodyW = (bodyRight - bodyLeft).coerceAtLeast(1f)
+        val r = rBase.coerceAtMost(minOf(bodyW / 2f, h / 2f))
+
+        bubblePath.reset()
+
+        if (!isEndOfCluster) {
+            bubblePath.addRoundRect(bodyLeft, 0f, bodyRight, h, r, r, android.graphics.Path.Direction.CW)
+        } else if (isOutgoing) {
+            val tailH = toPx(13, resources).toFloat().coerceAtMost(h * 0.55f)
+            val bottomJoinX = (bodyRight - r).coerceAtLeast(bodyLeft + r)
+            // Start at top-left after corner
+            bubblePath.moveTo(bodyLeft + r, 0f)
+            // Top edge + top-right corner
+            bubblePath.lineTo(bodyRight - r, 0f)
+            bubblePath.quadTo(bodyRight, 0f, bodyRight, r)
+            // Right edge down to tail start
+            bubblePath.lineTo(bodyRight, (h - tailH).coerceAtLeast(r))
+            // Outer tail curve sweeping down-right to the tip at (w, h)
+            bubblePath.cubicTo(
+                bodyRight, h - tailH * 0.42f,
+                bodyRight + tailW * 0.18f, h - tailH * 0.10f,
+                w, h
+            )
+            // Inner underside of tail sweeping up-left into flat bottom edge
+            bubblePath.cubicTo(
+                w - tailW * 0.55f, h,
+                bodyRight - tailW * 0.25f, h - tailH * 0.16f,
+                bodyRight - tailW * 0.65f, h - tailH * 0.28f
+            )
+            bubblePath.cubicTo(
+                bodyRight - tailW * 0.95f, h - tailH * 0.10f,
+                bodyRight - r * 0.65f, h,
+                bottomJoinX, h
+            )
+            // Bottom edge + bottom-left corner + left edge + top-left corner
+            bubblePath.lineTo(bodyLeft + r, h)
+            bubblePath.quadTo(bodyLeft, h, bodyLeft, h - r)
+            bubblePath.lineTo(bodyLeft, r)
+            bubblePath.quadTo(bodyLeft, 0f, bodyLeft + r, 0f)
+            bubblePath.close()
+        } else {
+            val tailH = toPx(13, resources).toFloat().coerceAtMost(h * 0.55f)
+            val bottomJoinX = (bodyLeft + r).coerceAtMost(bodyRight - r)
+            // Start at top-left after corner
+            bubblePath.moveTo(bodyLeft + r, 0f)
+            // Top edge + top-right corner + right edge + bottom-right corner
+            bubblePath.lineTo(bodyRight - r, 0f)
+            bubblePath.quadTo(bodyRight, 0f, bodyRight, r)
+            bubblePath.lineTo(bodyRight, h - r)
+            bubblePath.quadTo(bodyRight, h, bodyRight - r, h)
+            // Bottom edge to tail inner join
+            bubblePath.lineTo(bottomJoinX, h)
+            // Inner underside of tail sweeping to tip at (0, h)
+            bubblePath.cubicTo(
+                bodyLeft + r * 0.65f, h,
+                bodyLeft + tailW * 0.95f, h - tailH * 0.10f,
+                bodyLeft + tailW * 0.65f, h - tailH * 0.28f
+            )
+            bubblePath.cubicTo(
+                bodyLeft + tailW * 0.25f, h - tailH * 0.16f,
+                tailW * 0.55f, h,
+                0f, h
+            )
+            // Outer tail curve sweeping up to left edge
+            bubblePath.cubicTo(
+                bodyLeft - tailW * 0.18f, h - tailH * 0.10f,
+                bodyLeft, h - tailH * 0.42f,
+                bodyLeft, (h - tailH).coerceAtLeast(r)
+            )
+            // Left edge up to top-left corner
+            bubblePath.lineTo(bodyLeft, r)
+            bubblePath.quadTo(bodyLeft, 0f, bodyLeft + r, 0f)
+            bubblePath.close()
         }
 
-        c.drawRoundRect(0f, 0f, w, h, cornerRadius, cornerRadius, paint)
+        (0 until numShadowRenders).forEach {
+            c.drawPath(bubblePath, shadowPaint)
+        }
+
+        c.drawPath(bubblePath, paint)
         super.onDraw(c)
     }
     // endregion

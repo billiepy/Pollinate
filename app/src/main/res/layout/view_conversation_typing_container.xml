@@ -13,14 +13,14 @@
         android:id="@+id/typingIndicatorBubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:padding="7dp"
-        android:background="@drawable/message_bubble_background">
+        android:padding="8dp"
+        android:background="@drawable/ios_message_bubble_received">
 
         <include layout="@layout/view_typing_indicator"
             android:id="@+id/typingIndicator"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            app:typingIndicator_tint="?android:textColorPrimary" />
+            app:typingIndicator_tint="#8E8E93" />
 
     </FrameLayout>
 

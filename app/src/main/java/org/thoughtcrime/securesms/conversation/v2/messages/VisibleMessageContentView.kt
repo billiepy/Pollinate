@@ -94,10 +94,21 @@ class VisibleMessageContentView : ConstraintLayout {
         isTextExpanded: Boolean = false,
         onTextExpanded: ((MessageId) -> Unit)? = null
     ) {
-        // Background
-        val color = if (message.isOutgoing) context.getAccentColor()
-        else context.getColorFromAttr(R.attr.message_received_background_color)
+        // Background - iOS 18 / swift-chat iMessage colors: #0A84FF sent, #26252A received
+        val color = if (message.isOutgoing) android.graphics.Color.parseColor("#0A84FF")
+        else android.graphics.Color.parseColor("#26252A")
+        val tailPad = org.thoughtcrime.securesms.util.toPx(6, resources)
         binding.contentParent.mainColor = color
+        binding.contentParent.isOutgoing = message.isOutgoing
+        binding.contentParent.isStartOfCluster = isStartOfMessageCluster
+        binding.contentParent.isEndOfCluster = isEndOfMessageCluster
+        binding.contentParent.setPadding(
+            if (message.isOutgoing) 0 else tailPad,
+            0,
+            if (message.isOutgoing) tailPad else 0,
+            0
+        )
+        binding.contentParent.invalidate()
         binding.documentView.root.backgroundTintList = ColorStateList.valueOf(color)
         binding.voiceMessageView.root.backgroundTintList = ColorStateList.valueOf(color)
         binding.contentParent.cornerRadius = resources.getDimension(R.dimen.message_corner_radius)
@@ -435,14 +446,20 @@ class VisibleMessageContentView : ConstraintLayout {
 
         binding.documentView.root.modifyLayoutParams<LayoutParams> {
             horizontalBias = bias
+            marginStart = if (message.isOutgoing) 0 else tailPad
+            marginEnd = if (message.isOutgoing) tailPad else 0
         }
 
         binding.voiceMessageView.root.modifyLayoutParams<LayoutParams> {
             horizontalBias = bias
+            marginStart = if (message.isOutgoing) 0 else tailPad
+            marginEnd = if (message.isOutgoing) tailPad else 0
         }
 
         binding.attachmentControlView.root.modifyLayoutParams<LayoutParams> {
             horizontalBias = bias
+            marginStart = if (message.isOutgoing) 0 else tailPad
+            marginEnd = if (message.isOutgoing) tailPad else 0
         }
     }
 
@@ -575,9 +592,8 @@ class VisibleMessageContentView : ConstraintLayout {
     companion object {
 
         @ColorInt
-        fun getTextColor(context: Context, message: MessageRecord): Int = context.getColorFromAttr(
-            if (message.isOutgoing) R.attr.message_sent_text_color else R.attr.message_received_text_color
-        )
+        fun getTextColor(context: Context, message: MessageRecord): Int =
+            android.graphics.Color.WHITE
     }
     // endregion
 }

@@ -35,17 +35,18 @@ class OpenGroupInvitationView : LinearLayout {
         this.data = data
         val iconID = if (message.isOutgoing) R.drawable.ic_globe else R.drawable.ic_plus
 
-        val backgroundColor = if (!message.isOutgoing) context.getAccentColor()
-        else ContextCompat.getColor(context, R.color.transparent_black_6)
+        val backgroundColor = if (!message.isOutgoing) android.graphics.Color.parseColor("#0A84FF")
+        else android.graphics.Color.parseColor("#26FFFFFF")
 
         with(binding){
             openGroupInvitationIconImageView.setImageResource(iconID)
+            openGroupInvitationIconImageView.imageTintList = ColorStateList.valueOf(android.graphics.Color.WHITE)
             openGroupInvitationIconBackground.backgroundTintList = ColorStateList.valueOf(backgroundColor)
             openGroupTitleTextView.text = data.groupName
             openGroupURLTextView.text = CommunityUrlParser.trimQueryParameter(data.groupUrl)
-            openGroupTitleTextView.setTextColor(textColor)
-            openGroupJoinMessageTextView.setTextColor(textColor)
-            openGroupURLTextView.setTextColor(textColor)
+            openGroupTitleTextView.setTextColor(android.graphics.Color.WHITE)
+            openGroupJoinMessageTextView.setTextColor(android.graphics.Color.parseColor("#CCFFFFFF"))
+            openGroupURLTextView.setTextColor(android.graphics.Color.parseColor("#99FFFFFF"))
         }
     }
 

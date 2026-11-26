@@ -193,11 +193,11 @@
     <style name="Classic.Dark">
         <!-- Main styles -->
         <item name="sessionLogoTint">@color/classic_dark_6</item>
-        <item name="colorPrimary">@color/classic_dark_0</item>
-        <item name="colorPrimaryDark">@color/classic_dark_0</item>
-        <item name="backgroundSecondary">@color/classic_dark_1</item>
+        <item name="colorPrimary">#000000</item>
+        <item name="colorPrimaryDark">#000000</item>
+        <item name="backgroundSecondary">#1C1C1E</item>
         <item name="colorControlNormal">?android:textColorPrimary</item>
-        <item name="colorControlActivated">?colorAccent</item>
+        <item name="colorControlActivated">#0A84FF</item>
         <item name="warning">@color/accent_orange</item>
         <item name="danger">@color/danger_dark</item>
         <item name="disabled">@color/classic_light_1</item>
@@ -233,41 +233,41 @@
         <item name="isLightTheme">false</item>
 
         <!-- Home screen -->
-        <item name="searchBackgroundColor">#1B1B1B</item>
-        <item name="searchIconColor">#E5E5E8</item>
-        <item name="searchHintColor">@color/classic_dark_5</item>
-        <item name="searchTextColor">?android:textColorPrimary</item>
-        <item name="searchHighlightTint">?colorAccent</item>
+        <item name="searchBackgroundColor">#1C1C1E</item>
+        <item name="searchIconColor">#8E8E93</item>
+        <item name="searchHintColor">#8E8E93</item>
+        <item name="searchTextColor">#FFFFFF</item>
+        <item name="searchHighlightTint">#0A84FF</item>
         <item name="home_gradient_start">#00000000</item>
-        <item name="home_gradient_end">@color/classic_dark_1</item>
-        <item name="conversation_pinned_background_color">?colorCellBackground</item>
-        <item name="conversation_unread_background_color">@color/classic_dark_1</item>
-        <item name="conversation_pinned_icon_color">?android:textColorSecondary</item>
-        <item name="unreadIndicatorBackgroundColor">?colorAccent</item>
-        <item name="unreadIndicatorTextColor">@color/classic_dark_0</item>
+        <item name="home_gradient_end">#000000</item>
+        <item name="conversation_pinned_background_color">#000000</item>
+        <item name="conversation_unread_background_color">#000000</item>
+        <item name="conversation_pinned_icon_color">#8E8E93</item>
+        <item name="unreadIndicatorBackgroundColor">#0A84FF</item>
+        <item name="unreadIndicatorTextColor">#FFFFFF</item>
         
         <!-- New conversation button -->
-        <item name="conversation_menu_background_color">@color/classic_dark_1</item>
-        <item name="conversationMenuSearchBackgroundColor">@color/classic_dark_0</item>
+        <item name="conversation_menu_background_color">#1C1C1E</item>
+        <item name="conversationMenuSearchBackgroundColor">#000000</item>
 
         <!-- Conversation -->
-        <item name="message_received_background_color">@color/classic_dark_2</item>
-        <item name="message_received_text_color">@color/classic_dark_6</item>
-        <item name="message_sent_background_color">?colorAccent</item>
-        <item name="message_sent_text_color">@color/classic_dark_0</item>
-        <item name="message_status_color">@color/classic_dark_5</item>
-        <item name="input_bar_text_hint">@color/classic_dark_5</item>
-        <item name="input_bar_text_user">@color/classic_dark_6</item>
-        <item name="input_bar_button_background">@color/classic_dark_2</item>
-        <item name="input_bar_button_text_color">@color/classic_dark_6</item>
-        <item name="input_bar_button_background_opaque">@color/classic_dark_2</item>
-        <item name="input_bar_button_background_opaque_border">@color/classic_dark_3</item>
-        <item name="input_bar_lock_view_background">@color/classic_dark_2</item>
-        <item name="input_bar_lock_view_border">@color/classic_dark_3</item>
-        <item name="mention_candidates_view_background">@color/classic_dark_2</item>
-        <item name="scroll_to_bottom_button_background">@color/classic_dark_1</item>
-        <item name="scroll_to_bottom_button_border">@color/classic_dark_3</item>
-        <item name="message_selected">@color/classic_dark_2</item>
+        <item name="message_received_background_color">#26252A</item>
+        <item name="message_received_text_color">#FFFFFF</item>
+        <item name="message_sent_background_color">#0A84FF</item>
+        <item name="message_sent_text_color">#FFFFFF</item>
+        <item name="message_status_color">#8E8E93</item>
+        <item name="input_bar_text_hint">#8E8E93</item>
+        <item name="input_bar_text_user">#FFFFFF</item>
+        <item name="input_bar_button_background">#1C1C1E</item>
+        <item name="input_bar_button_text_color">#FFFFFF</item>
+        <item name="input_bar_button_background_opaque">#1C1C1E</item>
+        <item name="input_bar_button_background_opaque_border">#38383A</item>
+        <item name="input_bar_lock_view_background">#1C1C1E</item>
+        <item name="input_bar_lock_view_border">#38383A</item>
+        <item name="mention_candidates_view_background">#1C1C1E</item>
+        <item name="scroll_to_bottom_button_background">#E61C1C1E</item>
+        <item name="scroll_to_bottom_button_border">#33FFFFFF</item>
+        <item name="message_selected">#1C1C1E</item>
     </style>
 
     <style name="Classic.Light">
@@ -415,10 +415,10 @@
         <item name="conversationMenuSearchBackgroundColor">@color/ocean_dark_2</item>
 
         <!-- Conversation -->
-        <item name="message_received_background_color">@color/ocean_dark_4</item>
-        <item name="message_received_text_color">@color/ocean_dark_7</item>
-        <item name="message_sent_background_color">?colorAccent</item>
-        <item name="message_sent_text_color">@color/ocean_dark_0</item>
+        <item name="message_received_background_color">#26252A</item>
+        <item name="message_received_text_color">#FFFFFF</item>
+        <item name="message_sent_background_color">#0A84FF</item>
+        <item name="message_sent_text_color">#FFFFFF</item>
         <item name="message_status_color">@color/ocean_dark_5</item>
         <item name="input_bar_text_hint">@color/ocean_dark_5</item>
         <item name="input_bar_text_user">@color/ocean_dark_7</item>
@@ -579,23 +579,23 @@
         <item name="conversationMenuSearchBackgroundColor">@color/classic_dark_0</item>
 
         <!-- Conversation -->
-        <item name="message_received_background_color">@color/classic_dark_2</item>
-        <item name="message_received_text_color">@color/classic_dark_6</item>
-        <item name="message_sent_background_color">?colorAccent</item>
-        <item name="message_sent_text_color">@color/classic_dark_0</item>
-        <item name="message_status_color">@color/classic_dark_5</item>
-        <item name="input_bar_text_hint">@color/classic_dark_5</item>
-        <item name="input_bar_text_user">@color/classic_dark_6</item>
-        <item name="input_bar_button_background">@color/classic_dark_2</item>
-        <item name="input_bar_button_text_color">@color/classic_dark_6</item>
-        <item name="input_bar_button_background_opaque">@color/classic_dark_2</item>
-        <item name="input_bar_button_background_opaque_border">@color/classic_dark_3</item>
-        <item name="input_bar_lock_view_background">@color/classic_dark_2</item>
-        <item name="input_bar_lock_view_border">@color/classic_dark_3</item>
-        <item name="mention_candidates_view_background">@color/classic_dark_2</item>
-        <item name="scroll_to_bottom_button_background">@color/classic_dark_1</item>
-        <item name="scroll_to_bottom_button_border">@color/classic_dark_3</item>
-        <item name="message_selected">@color/classic_dark_2</item>
+        <item name="message_received_background_color">#26252A</item>
+        <item name="message_received_text_color">#FFFFFF</item>
+        <item name="message_sent_background_color">#0A84FF</item>
+        <item name="message_sent_text_color">#FFFFFF</item>
+        <item name="message_status_color">#8E8E93</item>
+        <item name="input_bar_text_hint">#8E8E93</item>
+        <item name="input_bar_text_user">#FFFFFF</item>
+        <item name="input_bar_button_background">#1C1C1E</item>
+        <item name="input_bar_button_text_color">#FFFFFF</item>
+        <item name="input_bar_button_background_opaque">#1C1C1E</item>
+        <item name="input_bar_button_background_opaque_border">#38383A</item>
+        <item name="input_bar_lock_view_background">#1C1C1E</item>
+        <item name="input_bar_lock_view_border">#38383A</item>
+        <item name="mention_candidates_view_background">#1C1C1E</item>
+        <item name="scroll_to_bottom_button_background">#E61C1C1E</item>
+        <item name="scroll_to_bottom_button_border">#33FFFFFF</item>
+        <item name="message_selected">#1C1C1E</item>
     </style>
 
     <style name="PrimaryGreen">

@@ -128,13 +128,13 @@ fun EmojiReactionPill(
         modifier = modifier
             .clip(shape)
             .background(
-                color = LocalColors.current.backgroundBubbleReceived,
+                color = if (selected) androidx.compose.ui.graphics.Color(0xFF0A84FF)
+                        else androidx.compose.ui.graphics.Color(0xFF2C2C2E),
                 shape = shape,
             )
             .border(
-                width = 1.dp,
-                color = if(selected) LocalColors.current.accent
-                else LocalColors.current.background,
+                width = 1.5.dp,
+                color = androidx.compose.ui.graphics.Color.Black,
                 shape = shape,
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -146,11 +146,11 @@ fun EmojiReactionPill(
             style = LocalType.current.extraSmall,
         )
 
-        if (reaction.count > 0) {
+        if (reaction.count > 1) {
             Text(
                 text = reaction.count.toString(),
                 style = LocalType.current.small,
-                color = LocalColors.current.text,
+                color = androidx.compose.ui.graphics.Color.White,
             )
         }
     }

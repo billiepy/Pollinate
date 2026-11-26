@@ -39,7 +39,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             tools:text="Lokinet"
-            android:textColor="@color/black"
+            android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end"
@@ -50,7 +50,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/communityInvitation"
-            android:textColor="@color/black"
+            android:textColor="#CCFFFFFF"
             android:maxLines="1"
             android:ellipsize="end"
             android:textSize="@dimen/small_font_size" />
@@ -61,7 +61,7 @@
             android:layout_height="wrap_content"
             tools:text="http://117.204.71.34"
             android:layout_marginTop="2dp"
-            android:textColor="@color/black"
+            android:textColor="#99FFFFFF"
             android:maxLines="1"
             android:ellipsize="end"
             android:textSize="@dimen/very_small_font_size" />

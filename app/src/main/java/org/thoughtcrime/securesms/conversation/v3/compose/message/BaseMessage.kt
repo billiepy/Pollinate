@@ -34,17 +34,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -230,33 +239,60 @@ fun RecipientMessageContent(
                     Spacer(modifier = Modifier.height(LocalDimensions.current.xxxsSpacing))
                 }
 
-                data.contentGroups.forEachIndexed { index, group ->
-                    if (index > 0) Spacer(modifier = Modifier.height(LocalDimensions.current.xxxsSpacing))
+                val showTail = data.clusterPosition == ClusterPosition.BOTTOM || data.clusterPosition == ClusterPosition.ISOLATED
+                val hasReactions = data.reactions != null
 
-                    val contentColumn = @Composable {
-                        Column {
-                            group.contents.forEach { content ->
-                                MessageContentRenderer(
-                                    content = content,
-                                    layout = data.layout,
-                                    maxWidth = maxWidth,
-                                    expandedText = expandedText,
-                                    sendCommand = sendCommand,
-                                    onExpandText = onExpandText,
-                                    highlightAlpha = highlightAlpha
+                Box(
+                    modifier = Modifier.padding(top = if (hasReactions) 14.dp else 0.dp)
+                ) {
+                    Column {
+                        data.contentGroups.forEachIndexed { index, group ->
+                            if (index > 0) Spacer(modifier = Modifier.height(LocalDimensions.current.xxxsSpacing))
+
+                            val contentColumn = @Composable {
+                                Column {
+                                    group.contents.forEach { content ->
+                                        MessageContentRenderer(
+                                            content = content,
+                                            layout = data.layout,
+                                            maxWidth = maxWidth,
+                                            expandedText = expandedText,
+                                            sendCommand = sendCommand,
+                                            onExpandText = onExpandText,
+                                            highlightAlpha = highlightAlpha
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (group.showBubble) {
+                                MessageBubble(
+                                    modifier = Modifier.accentHighlight(alpha = highlightAlpha),
+                                    color = if (outgoing) Color(0xFF0A84FF) else Color(0xFF26252A),
+                                    outgoing = outgoing,
+                                    showTail = showTail && index == data.contentGroups.lastIndex,
+                                    content = contentColumn
                                 )
+                            } else {
+                                contentColumn() // Render naked content (e.g., for media)
                             }
                         }
                     }
 
-                    if (group.showBubble) {
-                        MessageBubble(
-                            modifier = Modifier.accentHighlight(alpha = highlightAlpha),
-                            color = if (outgoing) LocalColors.current.accent else LocalColors.current.backgroundBubbleReceived,
-                            content = contentColumn
+                    if (data.reactions != null) {
+                        EmojiReactions(
+                            modifier = Modifier
+                                .align(if (outgoing) Alignment.TopEnd else Alignment.TopStart)
+                                .padding(top = 0.dp)
+                                .zIndex(2f),
+                            reactions = data.reactions.reactions,
+                            isExpanded = data.reactions.isExtended,
+                            outgoing = outgoing,
+                            onReactionClick = {},
+                            onReactionExpandClick = {},
+                            onReactionShowLessClick = {},
+                            onReactionLongClick = {}
                         )
-                    } else {
-                        contentColumn() // Render naked content (e.g., for media)
                     }
                 }
             }
@@ -267,29 +303,6 @@ fun RecipientMessageContent(
         val indentation = if(outgoing) 0.dp
         else if (data.avatar !is MessageAvatar.None) LocalDimensions.current.iconMediumAvatar + LocalDimensions.current.smallSpacing
         else 0.dp
-
-        // reactions
-        if (data.reactions != null) {
-            Spacer(modifier = Modifier.height(LocalDimensions.current.xxxsSpacing))
-            EmojiReactions(
-                modifier = Modifier.padding(start = indentation),
-                reactions = data.reactions.reactions,
-                isExpanded = data.reactions.isExtended,
-                outgoing = outgoing,
-                onReactionClick = {
-                    //todo CONVOv3 implement
-                },
-                onReactionExpandClick = {
-                    //todo CONVOv3 implement
-                },
-                onReactionShowLessClick = {
-                    //todo CONVOv3 implement
-                },
-                onReactionLongClick = {
-                    //todo CONVOv3 implement
-                }
-            )
-        }
 
         // status
         if (data.status != null) {
@@ -381,21 +394,114 @@ fun MessageContentRenderer(
 }
 
 /**
+ * Authentic iOS 18 / swift-chat speech bubble shape with optional tail on last cluster item.
+ */
+class ImessageBubbleShape(
+    private val outgoing: Boolean,
+    private val showTail: Boolean,
+    private val cornerRadiusDp: Dp = 18.dp,
+    private val tailWidthDp: Dp = 6.dp
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val w = size.width
+        val h = size.height
+        val tailW = with(density) { tailWidthDp.toPx() }
+        val rBase = with(density) { cornerRadiusDp.toPx() }
+        val bodyLeft = if (outgoing) 0f else tailW
+        val bodyRight = if (outgoing) (w - tailW).coerceAtLeast(1f) else w
+        val bodyW = (bodyRight - bodyLeft).coerceAtLeast(1f)
+        val r = rBase.coerceAtMost(kotlin.math.min(bodyW / 2f, h / 2f))
+
+        val path = Path().apply {
+            if (!showTail) {
+                addRoundRect(RoundRect(bodyLeft, 0f, bodyRight, h, CornerRadius(r, r)))
+            } else if (outgoing) {
+                val tailH = with(density) { 13.dp.toPx() }.coerceAtMost(h * 0.55f)
+                val bottomJoinX = (bodyRight - r).coerceAtLeast(bodyLeft + r)
+                moveTo(bodyLeft + r, 0f)
+                lineTo(bodyRight - r, 0f)
+                quadraticTo(bodyRight, 0f, bodyRight, r)
+                lineTo(bodyRight, (h - tailH).coerceAtLeast(r))
+                cubicTo(
+                    bodyRight, h - tailH * 0.42f,
+                    bodyRight + tailW * 0.18f, h - tailH * 0.10f,
+                    w, h
+                )
+                cubicTo(
+                    w - tailW * 0.55f, h,
+                    bodyRight - tailW * 0.25f, h - tailH * 0.16f,
+                    bodyRight - tailW * 0.65f, h - tailH * 0.28f
+                )
+                cubicTo(
+                    bodyRight - tailW * 0.95f, h - tailH * 0.10f,
+                    bodyRight - r * 0.65f, h,
+                    bottomJoinX, h
+                )
+                lineTo(bodyLeft + r, h)
+                quadraticTo(bodyLeft, h, bodyLeft, h - r)
+                lineTo(bodyLeft, r)
+                quadraticTo(bodyLeft, 0f, bodyLeft + r, 0f)
+                close()
+            } else {
+                val tailH = with(density) { 13.dp.toPx() }.coerceAtMost(h * 0.55f)
+                val bottomJoinX = (bodyLeft + r).coerceAtMost(bodyRight - r)
+                moveTo(bodyLeft + r, 0f)
+                lineTo(bodyRight - r, 0f)
+                quadraticTo(bodyRight, 0f, bodyRight, r)
+                lineTo(bodyRight, h - r)
+                quadraticTo(bodyRight, h, bodyRight - r, h)
+                lineTo(bottomJoinX, h)
+                cubicTo(
+                    bodyLeft + r * 0.65f, h,
+                    bodyLeft + tailW * 0.95f, h - tailH * 0.10f,
+                    bodyLeft + tailW * 0.65f, h - tailH * 0.28f
+                )
+                cubicTo(
+                    bodyLeft + tailW * 0.25f, h - tailH * 0.16f,
+                    tailW * 0.55f, h,
+                    0f, h
+                )
+                cubicTo(
+                    bodyLeft - tailW * 0.18f, h - tailH * 0.10f,
+                    bodyLeft, h - tailH * 0.42f,
+                    bodyLeft, (h - tailH).coerceAtLeast(r)
+                )
+                lineTo(bodyLeft, r)
+                quadraticTo(bodyLeft, 0f, bodyLeft + r, 0f)
+                close()
+            }
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
  * Basic message building block: Bubble
  */
 @Composable
 fun MessageBubble(
     color: Color,
     modifier: Modifier = Modifier,
+    outgoing: Boolean = false,
+    showTail: Boolean = true,
     content: @Composable () -> Unit = {}
 ) {
+    val shape = ImessageBubbleShape(outgoing = outgoing, showTail = showTail)
     Box(
         modifier = modifier
             .background(
                 color = color,
-                shape = RoundedCornerShape(LocalDimensions.current.messageCornerRadius)
+                shape = shape
             )
-            .clip(shape = RoundedCornerShape(LocalDimensions.current.messageCornerRadius))
+            .clip(shape = shape)
+            .padding(
+                start = if (outgoing) 0.dp else 6.dp,
+                end = if (outgoing) 6.dp else 0.dp
+            )
     ) {
         content()
     }

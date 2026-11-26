@@ -183,9 +183,9 @@ class QuoteView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     // region Convenience
     @ColorInt private fun getLineColor(isOutgoingMessage: Boolean): Int {
         return when {
-            mode == Mode.Regular && !isOutgoingMessage -> context.getColorFromAttr(R.attr.colorAccent)
-            mode == Mode.Regular -> context.getColorFromAttr(R.attr.message_sent_text_color)
-            else -> context.getColorFromAttr(R.attr.colorAccent)
+            mode == Mode.Regular && !isOutgoingMessage -> android.graphics.Color.parseColor("#0A84FF")
+            mode == Mode.Regular -> android.graphics.Color.WHITE
+            else -> android.graphics.Color.parseColor("#0A84FF")
         }
     }
 

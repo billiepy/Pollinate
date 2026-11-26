@@ -5,7 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/mainVoiceMessageViewContainer"
     android:contentDescription="@string/AccessibilityId_messageVoice"
-    android:background="@drawable/message_bubble_background"
+    android:background="@drawable/ios_message_bubble_received"
     android:layout_width="@dimen/max_bubble_width"
     android:layout_height="wrap_content">
 

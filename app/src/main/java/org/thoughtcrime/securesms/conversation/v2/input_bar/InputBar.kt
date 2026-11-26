@@ -103,15 +103,15 @@ class InputBar @JvmOverloads constructor(
     @Inject
     lateinit var recipientRepository: RecipientRepository
 
-    private val attachmentsButton = InputBarButton(context, R.drawable.ic_plus).apply {
+    private val attachmentsButton = InputBarButton(context, R.drawable.ic_plus, sizeDp = 36).apply {
         contentDescription = context.getString(R.string.AccessibilityId_attachmentsButton)
     }
 
-    val microphoneButton = InputBarButton(context, R.drawable.ic_mic).apply {
+    val microphoneButton = InputBarButton(context, R.drawable.ic_mic, isMicButton = true, sizeDp = 32).apply {
         contentDescription = context.getString(R.string.AccessibilityId_voiceMessageNew)
     }
 
-    private val sendButton = InputBarButton(context, R.drawable.ic_arrow_up, isSendButton = true).apply {
+    private val sendButton = InputBarButton(context, R.drawable.ic_arrow_up, isSendButton = true, sizeDp = 32).apply {
         contentDescription = context.getString(R.string.AccessibilityId_send)
     }
 
@@ -388,6 +388,8 @@ class InputBar @JvmOverloads constructor(
 
             is InputBarContentState.Disabled ->{
                 isVisible = true
+                binding.inputPillContainer.isVisible = false
+                binding.attachmentsButtonContainer.isVisible = false
                 binding.inputBarEditText.isVisible = false
                 binding.inputBarAdditionalContentContainer.isVisible = false
                 binding.inputBarEditText.text?.clear()
@@ -405,6 +407,8 @@ class InputBar @JvmOverloads constructor(
 
             else -> {
                 isVisible = true
+                binding.inputPillContainer.isVisible = true
+                binding.attachmentsButtonContainer.isVisible = !sendOnly
                 binding.inputBarEditText.isVisible = true
                 binding.inputBarAdditionalContentContainer.isVisible = true
                 binding.disabledBanner.isVisible = false

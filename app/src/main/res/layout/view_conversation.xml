@@ -10,17 +10,19 @@
 
     <View
         android:id="@+id/accentView"
-        android:layout_width="@dimen/accent_line_thickness"
-        android:layout_height="match_parent"
-        android:background="?colorAccent" />
+        android:layout_width="10dp"
+        android:layout_height="10dp"
+        android:layout_marginStart="8dp"
+        android:background="@drawable/circle_tintable"
+        android:backgroundTint="#0A84FF" />
 
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/profilePictureView"
         android:layout_width="@dimen/medium_profile_picture_size"
         android:layout_height="@dimen/medium_profile_picture_size"
-        android:layout_marginTop="@dimen/medium_spacing"
-        android:layout_marginStart="@dimen/medium_spacing"
-        android:layout_marginBottom="@dimen/medium_spacing" />
+        android:layout_marginTop="12dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginBottom="12dp" />
 
     <FrameLayout
         android:layout_width="0dp"
@@ -188,7 +190,7 @@
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:textSize="@dimen/small_font_size"
-                    android:textColor="?android:textColorTertiary"
+                    android:textColor="#8E8E93"
                     tools:text="9:41 AM" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
@@ -220,8 +222,8 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:textColor="?android:textColorPrimary"
-                        android:textSize="@dimen/medium_font_size"
+                        android:textColor="#8E8E93"
+                        android:textSize="@dimen/small_font_size"
                         tools:text="Sorry, gotta go fight crime again - and more text to make it ellipsize" />
 
                     <include layout="@layout/view_typing_indicator"

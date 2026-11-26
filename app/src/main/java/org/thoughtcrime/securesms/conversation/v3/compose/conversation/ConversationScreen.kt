@@ -136,6 +136,7 @@ fun Conversation(
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Black,
         topBar = {
             ConversationAppBar(
                 data = appBarData,

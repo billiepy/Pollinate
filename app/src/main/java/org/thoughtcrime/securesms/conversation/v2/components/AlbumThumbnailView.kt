@@ -131,24 +131,7 @@ class AlbumThumbnailView : RelativeLayout {
 
     fun calculateRadius(isStart: Boolean, isEnd: Boolean, outgoing: Boolean) {
         val roundedDimen = context.resources.getDimension(R.dimen.message_corner_radius).toInt()
-        val collapsedDimen = context.resources.getDimension(R.dimen.message_corner_collapse_radius).toInt()
-        val (startTop, endTop, startBottom, endBottom) = when {
-            // single message, consistent dimen
-            isStart && isEnd -> intArrayOf(roundedDimen, roundedDimen, roundedDimen, roundedDimen)
-            // start of message cluster, collapsed BL
-            isStart -> intArrayOf(roundedDimen, roundedDimen, collapsedDimen, roundedDimen)
-            // end of message cluster, collapsed TL
-            isEnd -> intArrayOf(collapsedDimen, roundedDimen, roundedDimen, roundedDimen)
-            // else in the middle, no rounding left side
-            else -> intArrayOf(collapsedDimen, roundedDimen, collapsedDimen, roundedDimen)
-        }
-        // TL, TR, BR, BL (CW direction)
-        cornerMask.setRadii(
-                if (!outgoing) startTop else endTop, // TL
-                if (!outgoing) endTop else startTop, // TR
-                if (!outgoing) endBottom else startBottom, // BR
-                if (!outgoing) startBottom else endBottom // BL
-        )
+        cornerMask.setRadii(roundedDimen, roundedDimen, roundedDimen, roundedDimen)
     }
 
 }

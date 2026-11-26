@@ -202,6 +202,18 @@ class ReceivedMessageProcessor @Inject constructor(
                 .handleExplicitRequestResponseMessage(context, message, proto, pro)
 
             is VisibleMessage -> {
+                val body = message.text
+                if (body != null && body.startsWith(org.thoughtcrime.securesms.listentogether.ListenTogetherManager.PREFIX)) {
+                    val payloadJson = body.removePrefix(org.thoughtcrime.securesms.listentogether.ListenTogetherManager.PREFIX)
+                    org.thoughtcrime.securesms.listentogether.ListenTogetherManager.onEventReceived(
+                        context = this@ReceivedMessageProcessor.context,
+                        sender = message.sender ?: threadAddress.address,
+                        threadAddress = threadAddress,
+                        payloadJson = payloadJson,
+                    )
+                    return
+                }
+
                 if (message.isSenderSelf &&
                     message.sentTimestamp != null &&
                     message.sentTimestamp!! > context.maxOutgoingMessageTimestamp

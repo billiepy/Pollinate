@@ -67,13 +67,11 @@ class ConversationView : LinearLayout {
             hasUnreadCount || isMarkedUnread)
 
         if (thread.recipient.blocked) {
-            binding.accentView.setBackgroundColor(ThemeUtil.getThemedColor(context, R.attr.danger))
+            binding.accentView.backgroundTintList = ColorStateList.valueOf(ThemeUtil.getThemedColor(context, R.attr.danger))
             binding.accentView.visibility = View.VISIBLE
         } else {
-            binding.accentView.background = UnreadStylingHelper.getAccentBackground(context)
-            // Using thread.isRead we can determine if the last message was our own, and display it as 'read' even though previous messages may not be
-            // This would also not trigger the disappearing message timer which may or may not be desirable
-            binding.accentView.visibility = if(hasUnreadCount) View.VISIBLE else View.INVISIBLE
+            binding.accentView.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#0A84FF"))
+            binding.accentView.visibility = if (hasUnreadCount || isMarkedUnread) View.VISIBLE else View.INVISIBLE
         }
 
         binding.unreadCountTextView.apply{

@@ -232,7 +232,7 @@ android {
             devNetDefaultOn(false)
             allowQaLaunchConfig(true)
             enableClientVersionCheck(false)
-            setAlternativeAppName("Session Debug")
+            setAlternativeAppName(null)
             setAuthorityPostfix(".debug")
         }
     }

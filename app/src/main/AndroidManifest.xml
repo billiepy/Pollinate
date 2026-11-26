@@ -170,6 +170,9 @@
         <activity
             android:name="org.thoughtcrime.securesms.preferences.HelpSettingsActivity"
             android:label="@string/sessionHelp"/>
+        <activity
+            android:name="org.thoughtcrime.securesms.listentogether.ListenTogetherActivity"
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity android:name="org.thoughtcrime.securesms.preferences.appearance.AppearanceSettingsActivity" />
         <activity android:name="org.thoughtcrime.securesms.groups.GroupMembersActivity"
             android:theme="@style/Theme.Session.DayNight.NoActionBar" />
@@ -354,6 +357,11 @@
             </intent-filter>
 
         </service>
+        <service
+            android:name="org.thoughtcrime.securesms.listentogether.ListenTogetherService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <receiver
             android:name="org.thoughtcrime.securesms.notifications.NotificationActionReceiver"

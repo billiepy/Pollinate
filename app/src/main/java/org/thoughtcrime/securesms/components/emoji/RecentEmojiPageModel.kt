@@ -14,12 +14,12 @@ class RecentEmojiPageModel @Inject constructor(
     companion object {
         private val RECENTLY_USED_KEY = PreferenceKey.json<List<String>>("Recents")
         private val DEFAULT_EMOJIS_LIST = listOf(
+            "\u2764\ufe0f",
+            "\ud83d\udc4d",
+            "\ud83d\udc4e",
             "\ud83d\ude02",
-            "\ud83e\udd70",
-            "\ud83d\ude22",
-            "\ud83d\ude21",
-            "\ud83d\ude2e",
-            "\ud83d\ude08")
+            "\u203c\ufe0f",
+            "\u2753")
     }
 
     override fun getKey(): String = RECENTLY_USED_KEY.name

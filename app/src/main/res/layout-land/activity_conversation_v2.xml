@@ -5,6 +5,9 @@
     android:id="@+id/contentView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#000000"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:focusable="false"
     android:orientation="vertical">
 
@@ -12,6 +15,7 @@
         android:id="@+id/conversationAppBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:background="#000000"
         app:layout_constraintBottom_toTopOf="@+id/contentContainer"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -22,6 +26,9 @@
         android:id="@+id/contentContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:background="#000000"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/conversationAppBar">
 
@@ -31,7 +38,7 @@
             android:layout_height="wrap_content"
             android:indeterminate="true"
             android:visibility="gone"
-            app:indicatorColor="?colorAccent"
+            app:indicatorColor="#0A84FF"
             app:layout_constraintTop_toTopOf="parent"
             app:trackThickness="4dp" />
 
@@ -39,6 +46,9 @@
             android:id="@+id/conversationRecyclerView"
             android:layout_width="match_parent"
             android:layout_height="0dp"
+            android:background="#000000"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:focusable="false"
             app:layout_constraintBottom_toTopOf="@+id/typingIndicatorViewContainer"
             app:layout_constraintStart_toStartOf="parent"
@@ -50,6 +60,7 @@
             android:id="@+id/typingIndicatorViewContainer"
             android:layout_width="match_parent"
             android:layout_height="36dp"
+            android:background="#000000"
             android:focusable="false"
             android:visibility="gone"
             app:layout_constraintBottom_toTopOf="@+id/textSendAfterApproval"
@@ -61,7 +72,7 @@
             android:id="@+id/inputBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?backgroundSecondary"
+            android:background="@drawable/bg_ios_input_bar_glass"
             app:layout_constraintBottom_toTopOf="@+id/bottomSpacer"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/recreateGroupButtonContainer"
@@ -102,11 +113,16 @@
 
             <LinearLayout
                 android:id="@+id/attachmentOptionsContainer"
-                android:layout_width="wrap_content"
+                android:layout_width="176dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/normal_padding"
+                android:layout_marginStart="12dp"
                 android:layout_marginBottom="8dp"
-                android:elevation="8dp"
+                android:background="@drawable/bg_ios_attachment_menu"
+                android:elevation="12dp"
+                android:paddingVertical="6dp"
+                android:paddingHorizontal="8dp"
+                android:alpha="0"
+                android:visibility="gone"
                 android:gravity="bottom"
                 android:orientation="vertical"
                 app:layout_constraintBottom_toTopOf="@+id/inputBar"
@@ -114,31 +130,31 @@
 
                 <FrameLayout
                     android:id="@+id/gifButtonContainer"
-                    android:layout_width="@dimen/input_bar_button_expanded_size"
-                    android:layout_height="@dimen/input_bar_button_expanded_size"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:alpha="0"
                     android:contentDescription="@string/AccessibilityId_gif" />
 
                 <FrameLayout
                     android:id="@+id/documentButtonContainer"
-                    android:layout_width="@dimen/input_bar_button_expanded_size"
-                    android:layout_height="@dimen/input_bar_button_expanded_size"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:layout_marginTop="8dp"
                     android:alpha="0"
                     android:contentDescription="@string/AccessibilityId_files" />
 
                 <FrameLayout
                     android:id="@+id/libraryButtonContainer"
-                    android:layout_width="@dimen/input_bar_button_expanded_size"
-                    android:layout_height="@dimen/input_bar_button_expanded_size"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:layout_marginTop="8dp"
                     android:alpha="0"
                     android:contentDescription="@string/AccessibilityId_image" />
 
                 <FrameLayout
                     android:id="@+id/cameraButtonContainer"
-                    android:layout_width="@dimen/input_bar_button_expanded_size"
-                    android:layout_height="@dimen/input_bar_button_expanded_size"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:layout_marginTop="8dp"
                     android:alpha="0"
                     android:contentDescription="@string/AccessibilityId_camera" />
@@ -289,7 +305,7 @@
             android:id="@+id/bottomSpacer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:background="?backgroundSecondary"
+            android:background="#F2000000"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
 

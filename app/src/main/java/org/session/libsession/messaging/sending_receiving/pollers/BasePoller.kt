@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.selectUnbiased
 import org.session.libsignal.utilities.Log
+import org.thoughtcrime.securesms.listentogether.ListenTogetherManager
 import org.thoughtcrime.securesms.util.AppVisibilityManager
 import org.thoughtcrime.securesms.util.NetworkConnectivity
 import kotlin.time.Clock
@@ -109,8 +110,10 @@ abstract class BasePoller<T>(
     private fun waitForRoutinePoll(minStartAt: TimeMark?): Deferred<Unit> {
         return scope.async {
             combine(
-                appVisibilityManager.isAppVisible.filter { visible ->
-                    if (visible) {
+                combine(appVisibilityManager.isAppVisible, ListenTogetherManager.jamActive) { visible, jamActive ->
+                    visible || jamActive
+                }.filter { visibleOrJam ->
+                    if (visibleOrJam) {
                         true
                     } else {
                         log("Polling paused - app in background")
@@ -136,10 +139,15 @@ abstract class BasePoller<T>(
                 log("Delay next poll for ${delayMillis}ms")
                 delay(delayMillis)
             }
+
+            if (!appVisibilityManager.isAppVisible.value && ListenTogetherManager.jamActive.value) {
+                log("poller: active (jam)")
+            }
         }
     }
 
-    protected open val successfulPollIntervalSeconds: Int get() = 2
+    protected open val successfulPollIntervalSeconds: Int
+        get() = if (ListenTogetherManager.jamActive.value) 1 else 2
     protected open val maxRetryIntervalSeconds: Int get() = 10
 
     /**

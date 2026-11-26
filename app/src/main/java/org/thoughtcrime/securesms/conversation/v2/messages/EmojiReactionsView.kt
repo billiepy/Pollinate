@@ -85,7 +85,7 @@ class EmojiReactionsView : ConstraintLayout, OnTouchListener {
             return
         }
 
-        binding.layoutEmojiContainer.justifyContent = if (outgoing) JustifyContent.FLEX_END else JustifyContent.FLEX_START
+        binding.layoutEmojiContainer.justifyContent = if (outgoing) JustifyContent.FLEX_START else JustifyContent.FLEX_END
         this.records!!.clear()
         this.records!!.addAll(records)
         if (this.messageId != messageId) {
@@ -229,7 +229,7 @@ class EmojiReactionsView : ConstraintLayout, OnTouchListener {
             root.layoutParams = layoutParams
         }
         emojiView.setImageEmoji(reaction.emoji)
-        if (reaction.count >= 1) {
+        if (reaction.count > 1) {
             countView.text = getFormattedNumber(reaction.count)
         } else {
             countView.visibility = GONE
@@ -237,10 +237,11 @@ class EmojiReactionsView : ConstraintLayout, OnTouchListener {
         }
         if (reaction.userWasSender && !isCompact) {
             root.background = ContextCompat.getDrawable(context, R.drawable.reaction_pill_background_selected)
-            countView.setTextColor(ThemeUtil.getThemedColor(context, R.attr.reactionsPillSelectedTextColor))
+            countView.setTextColor(android.graphics.Color.WHITE)
         } else {
             root.background = if(isCompact) ContextCompat.getDrawable(context, R.drawable.reaction_pill_background_bordered)
                 else ContextCompat.getDrawable(context, R.drawable.reaction_pill_background)
+            countView.setTextColor(android.graphics.Color.WHITE)
         }
         return root
     }

@@ -108,24 +108,24 @@ class VoiceMessageView @JvmOverloads constructor(
     ) {
         this.playable = playable
 
-        val textColor = VisibleMessageContentView.getTextColor(context, message)
+        val textColor = Color.WHITE
 
         val (color1, color2, trackEmptyColor) = if (message.isOutgoing) {
             intArrayOf(
-                context.getColorFromAttr(R.attr.backgroundSecondary),  // bg secondary
-                context.getColorFromAttr(android.R.attr.textColorPrimary), // text primary
-                ColorUtils.setAlphaComponent(context.getColorFromAttr(R.attr.backgroundSecondary), 128)
+                Color.WHITE,
+                Color.parseColor("#0A84FF"),
+                Color.parseColor("#55FFFFFF")
             )
         } else {
             intArrayOf(
-                context.getColorFromAttr(R.attr.accentColor),  // accent
-                context.getColorFromAttr(R.attr.colorPrimary), // bg primary
-                context.getColorFromAttr(android.R.attr.textColorTertiary), // text secondary
+                Color.parseColor("#0A84FF"),
+                Color.WHITE,
+                Color.parseColor("#48484A")
             )
         }
 
         // Apply Colors
-        binding.voiceMessageViewDurationTextView.setTextColor(textColor)
+        binding.voiceMessageViewDurationTextView.setTextColor(Color.parseColor("#CCFFFFFF"))
         binding.audioTitle.setTextColor(textColor)
 
         binding.playBg.backgroundTintList = ColorStateList.valueOf(color1)
@@ -134,7 +134,7 @@ class VoiceMessageView @JvmOverloads constructor(
         binding.voiceMessageViewLoader.backgroundTintList = ColorStateList.valueOf(color2)
 
         // Apply Colors to Slider
-        val sliderColorList = ColorStateList.valueOf(color1)
+        val sliderColorList = ColorStateList.valueOf(if (message.isOutgoing) Color.WHITE else Color.parseColor("#0A84FF"))
         binding.voiceMessageSeekBar.apply {
             trackStopIndicatorSize = 0
 
@@ -144,11 +144,11 @@ class VoiceMessageView @JvmOverloads constructor(
         }
 
         if (message.isOutgoing) {
-            binding.voiceMessageSpeedButton.backgroundTintList = ColorStateList.valueOf(color1)
-            binding.voiceMessageSpeedButton.setTextColor(color2)
+            binding.voiceMessageSpeedButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
+            binding.voiceMessageSpeedButton.setTextColor(Color.WHITE)
         } else {
-            binding.voiceMessageSpeedButton.backgroundTintList = ColorStateList.valueOf(color2)
-            binding.voiceMessageSpeedButton.setTextColor(textColor)
+            binding.voiceMessageSpeedButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#3A3A3C"))
+            binding.voiceMessageSpeedButton.setTextColor(Color.WHITE)
         }
 
         // duration

@@ -185,7 +185,7 @@ fun AppBarText(
 }
 
 @Composable
-fun AppBarBackIcon(onBack: () -> Unit) {
+fun AppBarBackIcon(onBack: () -> Unit, tint: Color = LocalColors.current.text) {
     IconButton(
         modifier = Modifier.contentDescription(stringResource(R.string.back))
             .qaTag(R.string.AccessibilityId_navigateBack),
@@ -193,7 +193,7 @@ fun AppBarBackIcon(onBack: () -> Unit) {
     ) {
         Icon(
             painter = painterResource(id = R.drawable.ic_chevron_left),
-            tint = LocalColors.current.text,
+            tint = tint,
             contentDescription = null
         )
     }

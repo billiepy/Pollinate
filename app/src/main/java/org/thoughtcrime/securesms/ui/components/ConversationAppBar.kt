@@ -2,8 +2,10 @@ package org.thoughtcrime.securesms.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.pager.HorizontalPager
@@ -30,6 +33,8 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,21 +42,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import network.loki.messenger.BuildConfig
 import network.loki.messenger.R
 import org.thoughtcrime.securesms.ui.ProBadgeText
@@ -82,112 +94,227 @@ fun ConversationAppBar(
     onCallPressed: () -> Unit,
     onAvatarPressed: () -> Unit,
     switchConvoVersion: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onListenTogetherPressed: () -> Unit = {},
 ) {
-    Box(modifier = modifier) {
+    Box(modifier = modifier.background(Color.Transparent)) {
         // cross fade between the default app bar and the search bar
         Crossfade(targetState = data.showSearch) { showSearch ->
             when(showSearch){
                 false -> {
                     val pagerState = rememberPagerState(pageCount = { data.pagerData.size })
 
-                    CenterAlignedTopAppBar(
-                        title = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xF0000000),
+                                        Color(0xCC000000),
+                                        Color(0x00000000)
+                                    )
+                                )
+                            )
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                )
+                            )
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            // Left: iOS Blue Back Button
+                            Box(
+                                modifier = Modifier.align(Alignment.CenterStart)
+                            ) {
+                                AppBarBackIcon(onBack = onBackPressed, tint = Color(0xFF0A84FF))
+                            }
+
+                            // Center: SwiftChat / iOS 18 centered Avatar + Name + Chevron pill
                             Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 72.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                var titleModifier: Modifier = Modifier
-                                // we want the title to also open the UCS, but we will follow
-                                // the logic for the avatar, so if the avatar isn't showing,
-                                // do not apply the onClick
-                                if(data.showAvatar) {
-                                    titleModifier = titleModifier.clickable{ onAvatarPressed() }
+                                val headerClickModifier = if (data.showAvatar) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onAvatarPressed
+                                    )
+                                } else {
+                                    Modifier
                                 }
 
-                                ProBadgeText(
-                                    modifier = titleModifier.qaTag(R.string.AccessibilityId_conversationTitle),
-                                    text = data.title,
-                                    showBadge = data.showProBadge,
-                                    // The shared `pro-badge-icon` is on every badge in the app, and the
-                                    // name text beside it renders unconditionally — so a test reaching
-                                    // this badge by traversing to the *text* would pass whether or not
-                                    // the badge was shown. This id addresses the badge itself, which is
-                                    // the thing worth asserting.
-                                    badgeQaTag = R.string.qa_conversation_header_pro_badge
-                                )
-
-                                if (data.pagerData.isNotEmpty()) {
-                                    // Settings content pager
-                                    ConversationSettingsPager(
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .fillMaxWidth(0.8f),
-                                        pages = data.pagerData,
-                                        pagerState = pagerState
-                                    )
-
-                                    // Dot indicators
-                                    PagerIndicator(
-                                        modifier = Modifier.padding(top = 2.dp),
-                                        pageCount = data.pagerData.size,
-                                        currentPage = pagerState.currentPage
-                                    )
-                                }
-                            }
-                        },
-                        navigationIcon = {
-                            AppBarBackIcon(onBack = onBackPressed)
-                        },
-                        actions = {
-                            if (BuildConfig.DEBUG) {
-                                IconButton(
-                                    onClick = switchConvoVersion
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_pro_sparkle_custom),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(LocalDimensions.current.iconMedium)
-                                    )
-                                }
-                            }
-
-                            if (data.showCall) {
-                                IconButton(
-                                    onClick = onCallPressed
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_phone),
-                                        contentDescription = stringResource(id = R.string.AccessibilityId_call),
-                                        tint = LocalColors.current.text,
-                                        modifier = Modifier.size(LocalDimensions.current.iconMedium)
-                                    )
-                                }
-                            }
-
-                            // Avatar
-                            if (data.showAvatar) {
-                                Avatar(
-                                    modifier = Modifier
-                                        .qaTag(R.string.qa_conversation_avatar)
-                                        .padding(
-                                            start = if (data.showCall) 0.dp else LocalDimensions.current.xsSpacing,
-                                            end = LocalDimensions.current.xsSpacing
+                                if (data.showAvatar) {
+                                    Box(
+                                        modifier = headerClickModifier,
+                                        contentAlignment = Alignment.TopCenter
+                                    ) {
+                                        Avatar(
+                                            modifier = Modifier.qaTag(R.string.qa_conversation_avatar),
+                                            size = 44.dp,
+                                            data = data.avatarUIData
                                         )
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = ripple(
-                                                bounded = false,
-                                                radius = LocalDimensions.current.iconLargeAvatar / 2
+
+                                        Row(
+                                            modifier = Modifier
+                                                .padding(top = 34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xEB26252A))
+                                                .border(
+                                                    width = 0.5.dp,
+                                                    color = Color(0x33FFFFFF),
+                                                    shape = CircleShape
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                                                .widthIn(max = 200.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            ProBadgeText(
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .qaTag(R.string.AccessibilityId_conversationTitle),
+                                                text = data.title,
+                                                textStyle = LocalType.current.small.copy(
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp
+                                                ),
+                                                showBadge = data.showProBadge,
+                                                badgeQaTag = R.string.qa_conversation_header_pro_badge
+                                            )
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_chevron_left),
+                                                contentDescription = null,
+                                                tint = Color(0x99EBEBF5),
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .rotate(180f)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = headerClickModifier
+                                            .clip(CircleShape)
+                                            .background(Color(0xEB26252A))
+                                            .border(0.5.dp, Color(0x33FFFFFF), CircleShape)
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                            .widthIn(max = 200.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        ProBadgeText(
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .qaTag(R.string.AccessibilityId_conversationTitle),
+                                            text = data.title,
+                                            textStyle = LocalType.current.base.copy(
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold
                                             ),
-                                            onClick = onAvatarPressed
-                                        ),
-                                    size = LocalDimensions.current.iconLargeAvatar,
-                                    data = data.avatarUIData
+                                            showBadge = data.showProBadge,
+                                            badgeQaTag = R.string.qa_conversation_header_pro_badge
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_chevron_left),
+                                            contentDescription = null,
+                                            tint = Color(0x99EBEBF5),
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .rotate(180f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Right: Call & Overflow actions (kept compact so centered header stays balanced)
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (data.showCall) {
+                                    IconButton(
+                                        onClick = onCallPressed
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_phone),
+                                            contentDescription = stringResource(id = R.string.AccessibilityId_call),
+                                            tint = Color(0xFF0A84FF),
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
+
+                                if (BuildConfig.DEBUG) {
+                                    var showMenu by remember { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showMenu = true }
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_circle_dots_custom),
+                                                contentDescription = "Options",
+                                                tint = Color(0xFF0A84FF),
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showMenu,
+                                            onDismissRequest = { showMenu = false }
+                                        ) {
+                                            if (data.showListenTogether) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Listen Together (test)") },
+                                                    onClick = {
+                                                        showMenu = false
+                                                        onListenTogetherPressed()
+                                                    }
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text("Switch Conversation UI") },
+                                                onClick = {
+                                                    showMenu = false
+                                                    switchConvoVersion()
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (data.pagerData.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                ConversationSettingsPager(
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .fillMaxWidth(0.8f),
+                                    pages = data.pagerData,
+                                    pagerState = pagerState
+                                )
+                                PagerIndicator(
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    pageCount = data.pagerData.size,
+                                    currentPage = pagerState.currentPage
                                 )
                             }
-                        },
-                        colors = appBarColors(LocalColors.current.background)
-                    )
+                        }
+                    }
                 }
 
                 true -> {
@@ -248,7 +375,8 @@ data class ConversationAppBarData(
     val showAvatar: Boolean = false,
     val showCall: Boolean = false,
     val showSearch: Boolean = false,
-    val avatarUIData: AvatarUIData
+    val avatarUIData: AvatarUIData,
+    val showListenTogether: Boolean = false
 )
 
 /**

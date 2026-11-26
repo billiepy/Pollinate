@@ -185,8 +185,8 @@ class VisibleMessageView : FrameLayout {
 
         val sender = message.individualRecipient
 
-        val bottomMargin = if (isEndOfMessageCluster) resources.getDimensionPixelSize(R.dimen.small_spacing)
-        else ViewUtil.dpToPx(context,2)
+        val bottomMargin = if (isEndOfMessageCluster) ViewUtil.dpToPx(context, 10)
+        else ViewUtil.dpToPx(context, 2)
 
         if (binding.profilePictureView.isGone) {
             val expirationParams = binding.messageInnerContainer.layoutParams as MarginLayoutParams
@@ -271,11 +271,18 @@ class VisibleMessageView : FrameLayout {
         // Update message status indicator
         showStatusMessage(message, lastSentMessageId)
 
+        // Anchor bubble container to left (incoming) or right (outgoing) so Tapbacks anchor to the actual bubble edge
+        binding.messageInnerContainer.modifyLayoutParams<ConstraintLayout.LayoutParams> {
+            horizontalBias = if (message.isOutgoing) 1f else 0f
+        }
+
         // Emoji Reactions // we hide the emoji reactions if the contact isn't approved, nor approved us
+        var hasVisibleReactions = false
         if (!message.isDeleted && message.reactions.isNotEmpty()
             && threadRecipient.approvedMe && threadRecipient.approved) {
             val capabilities = (threadRecipient.address as? Address.Community)?.serverUrl?.let { lokiApiDb.getServerCapabilities(it) }
             if (capabilities.isNullOrEmpty() || capabilities.contains(OpenGroupApi.Capability.REACTIONS.name.lowercase())) {
+                hasVisibleReactions = true
                 emojiReactionsBinding.value.root.let { root ->
                     root.setReactions(
                         messageId = message.messageId,
@@ -285,9 +292,13 @@ class VisibleMessageView : FrameLayout {
                         delegate = delegate
                     )
                     root.layoutParams = (root.layoutParams as ConstraintLayout.LayoutParams).apply {
-                        horizontalBias = if (message.isOutgoing) 1f else 0f
+                        // Incoming: top-trailing (right) corner; Outgoing: top-leading (left) corner
+                        horizontalBias = if (message.isOutgoing) 0f else 1f
                     }
+                    root.translationY = -ViewUtil.dpToPx(context, 10).toFloat()
+                    root.elevation = ViewUtil.dpToPx(context, 6).toFloat()
                     root.isVisible = true
+                    root.bringToFront()
                 }
             } else if (emojiReactionsBinding.isInitialized()) {
                 emojiReactionsBinding.value.root.isVisible = false
@@ -296,6 +307,11 @@ class VisibleMessageView : FrameLayout {
         else if (emojiReactionsBinding.isInitialized()) {
             emojiReactionsBinding.value.root.isVisible = false
         }
+
+        // Give top clearance when floating tapback pills anchor to the top edge of the bubble
+        val innerParams = binding.messageInnerContainer.layoutParams as MarginLayoutParams
+        innerParams.topMargin = if (hasVisibleReactions) ViewUtil.dpToPx(context, 14) else 0
+        binding.messageInnerContainer.layoutParams = innerParams
 
         // Populate content view
         binding.messageContentView.root.bind(
@@ -504,9 +520,15 @@ class VisibleMessageView : FrameLayout {
     override fun onDraw(canvas: Canvas) {
         val spacing = context.resources.getDimensionPixelSize(R.dimen.medium_spacing)
         val iconSize = toPx(24, context.resources)
-        val left =  if(isOutgoing) binding.messageInnerContainer.right + spacing
-            else binding.messageInnerContainer.left + binding.messageContentView.root.right + spacing
-        val top = (binding.messageInnerContainer.height / 2) + (iconSize / 2)
+        val isSwipingRight = translationX > 0
+        val left = if (isSwipingRight) {
+            (binding.messageInnerContainer.left - spacing - iconSize).coerceAtLeast(spacing / 2)
+        } else if (isOutgoing) {
+            binding.messageInnerContainer.right + spacing
+        } else {
+            binding.messageInnerContainer.left + binding.messageContentView.root.right + spacing
+        }
+        val top = binding.messageInnerContainer.top + (binding.messageInnerContainer.height - iconSize) / 2
         val right = left + iconSize
         val bottom = top + iconSize
 
@@ -515,7 +537,7 @@ class VisibleMessageView : FrameLayout {
         swipeToReplyIconRect.right = right
         swipeToReplyIconRect.bottom = bottom
 
-        if (translationX < 0 && !binding.expirationTimerView.isVisible) {
+        if (abs(translationX) > 0 && !binding.expirationTimerView.isVisible) {
             val threshold = swipeToReplyThreshold
             swipeToReplyIcon.bounds = swipeToReplyIconRect
             swipeToReplyIcon.alpha = (255.0f * (min(abs(translationX), threshold) / threshold)).roundToInt()
@@ -568,10 +590,9 @@ class VisibleMessageView : FrameLayout {
             longPressCallback?.let { gestureHandler.removeCallbacks(it) }
         }
         if (replyDisabled) return
-        if (translationX > 0) { return } // Only allow swipes to the left
-        // The idea here is to asymptotically approach a maximum drag distance
+        // Support both iOS swipe-right and Session swipe-left to reply
         val damping = 50.0f
-        val sign = -1.0f
+        val sign = if (translationX >= 0) 1.0f else -1.0f
         val x = (damping * (sqrt(abs(translationX)) / sqrt(damping))) * sign
         this.translationX = x
         binding.dateBreakTextView.translationX = -x // Bit of a hack to keep the date break text view from moving

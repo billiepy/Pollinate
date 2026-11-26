@@ -31,6 +31,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -436,10 +438,10 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
     private val glide by lazy { Glide.with(this) }
     private val lockViewHitMargin by lazy { toPx(40, resources) }
 
-    private val gifButton      by lazy { InputBarButton(this, R.drawable.ic_gif,    hasOpaqueBackground = true) }
-    private val documentButton by lazy { InputBarButton(this, R.drawable.ic_file,   hasOpaqueBackground = true) }
-    private val libraryButton  by lazy { InputBarButton(this, R.drawable.ic_images, hasOpaqueBackground = true) }
-    private val cameraButton   by lazy { InputBarButton(this, R.drawable.ic_camera, hasOpaqueBackground = true) }
+    private val gifButton      by lazy { InputBarButton(this, R.drawable.ic_gif,    hasOpaqueBackground = true, sizeDp = 34) }
+    private val documentButton by lazy { InputBarButton(this, R.drawable.ic_file,   hasOpaqueBackground = true, sizeDp = 34) }
+    private val libraryButton  by lazy { InputBarButton(this, R.drawable.ic_images, hasOpaqueBackground = true, sizeDp = 34) }
+    private val cameraButton   by lazy { InputBarButton(this, R.drawable.ic_camera, hasOpaqueBackground = true, sizeDp = 34) }
 
     private var messageToScrollTo: MessageToScrollTo? = null
     data class MessageToScrollTo(
@@ -568,6 +570,10 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
     override fun onCreate(savedInstanceState: Bundle?) {
         applyCommonPropertiesForCompose()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?, isReady: Boolean) {
@@ -623,6 +629,7 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
         }
 
         // setup the compose content for the mini player
+        var miniPlayerInsetPx = 0
         binding.miniPlayer.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setThemedContent {
@@ -632,12 +639,10 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
                 // We need to calculate the player's height to make up for it with padding
                 // in the conversation's content (so that nothing is hidden behind the player)
                 var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
-                val baseTopPaddingPx = remember { binding.conversationRecyclerView.paddingTop }
 
                 LaunchedEffect(active != null, miniPlayerHeightPx) {
-                    val inset = if (active != null) miniPlayerHeightPx else 0
-                    val recycler = binding.conversationRecyclerView
-                    recycler.updatePadding(top = baseTopPaddingPx + inset)
+                    miniPlayerInsetPx = if (active != null) miniPlayerHeightPx else 0
+                    updateRecyclerGlassInsets(miniPlayerInsetPx)
                 }
 
                 LatchedAnimatedVisibility(
@@ -686,6 +691,7 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
 
         setUpToolBar()
         setUpInputBar()
+        setupGlassOverlaysAndRecyclerPadding()
         setUpLinkPreviewObserver()
         restoreDraftIfNeeded()
         setUpUiStateObserver()
@@ -1056,6 +1062,10 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
                 onAvatarPressed = {
                     val intent = ConversationSettingsActivity.createIntent(this, address)
                     settingsLauncher.launch(intent)
+                },
+                onListenTogetherPressed = {
+                    val intent = org.thoughtcrime.securesms.listentogether.ListenTogetherActivity.createIntent(this, address)
+                    startActivity(intent)
                 }
             )
         }
@@ -1067,16 +1077,62 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
         binding.inputBarRecordingView.delegate = this
         // GIF button
         binding.gifButtonContainer.addView(gifButton, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        gifButton.onUp = { showGIFPicker() }
+        gifButton.onUp = { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showGIFPicker() }
+        binding.gifOptionRow?.setOnClickListener { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showGIFPicker() }
         // Document button
         binding.documentButtonContainer.addView(documentButton, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        documentButton.onUp = { showDocumentPicker() }
+        documentButton.onUp = { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showDocumentPicker() }
+        binding.documentOptionRow?.setOnClickListener { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showDocumentPicker() }
         // Library button
         binding.libraryButtonContainer.addView(libraryButton, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        libraryButton.onUp = { pickFromLibrary() }
+        libraryButton.onUp = { if (isShowingAttachmentOptions) toggleAttachmentOptions(); pickFromLibrary() }
+        binding.libraryOptionRow?.setOnClickListener { if (isShowingAttachmentOptions) toggleAttachmentOptions(); pickFromLibrary() }
         // Camera button
         binding.cameraButtonContainer.addView(cameraButton, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-        cameraButton.onUp = { showCamera() }
+        cameraButton.onUp = { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showCamera() }
+        binding.cameraOptionRow?.setOnClickListener { if (isShowingAttachmentOptions) toggleAttachmentOptions(); showCamera() }
+    }
+
+    private var currentMiniPlayerInsetPx = 0
+
+    private fun setupGlassOverlaysAndRecyclerPadding() {
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateRecyclerGlassInsets(currentMiniPlayerInsetPx)
+        }
+        binding.conversationAppBar.addOnLayoutChangeListener(listener)
+        binding.conversationHeader.root.addOnLayoutChangeListener(listener)
+        binding.inputBar.addOnLayoutChangeListener(listener)
+        binding.searchBottomBar.addOnLayoutChangeListener(listener)
+        binding.bottomSpacer.addOnLayoutChangeListener(listener)
+        binding.typingIndicatorViewContainer.addOnLayoutChangeListener(listener)
+    }
+
+    private fun updateRecyclerGlassInsets(miniPlayerInsetPx: Int) {
+        currentMiniPlayerInsetPx = miniPlayerInsetPx
+        val spacer = binding.appBarSpacer
+        val recycler = binding.conversationRecyclerView
+        if (spacer == null) {
+            if (recycler.paddingTop != miniPlayerInsetPx) {
+                recycler.updatePadding(top = miniPlayerInsetPx)
+            }
+            return
+        }
+        val appBarHeight = binding.conversationAppBar.height
+        if (spacer.layoutParams.height != appBarHeight) {
+            spacer.updateLayoutParams<LayoutParams> { height = appBarHeight }
+        }
+        val headerHeight = if (binding.conversationHeader.root.isVisible) binding.conversationHeader.root.height else 0
+        val topPadding = appBarHeight + headerHeight + miniPlayerInsetPx + toPx(6, resources)
+        val inputHeight = when {
+            binding.searchBottomBar.isVisible -> binding.searchBottomBar.height
+            binding.inputBar.isVisible -> binding.inputBar.height
+            else -> 0
+        }
+        val typingHeight = if (binding.typingIndicatorViewContainer.isVisible) binding.typingIndicatorViewContainer.height else 0
+        val bottomPadding = binding.bottomSpacer.height + inputHeight + typingHeight + toPx(6, resources)
+        if (recycler.paddingTop != topPadding || recycler.paddingBottom != bottomPadding) {
+            recycler.updatePadding(top = topPadding, bottom = bottomPadding)
+        }
     }
 
     // called from onCreate
@@ -1523,26 +1579,41 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
     }
 
     override fun toggleAttachmentOptions() {
-        val targetAlpha = if (isShowingAttachmentOptions) 0.0f else 1.0f
+        val opening = !isShowingAttachmentOptions
+        val targetAlpha = if (opening) 1.0f else 0.0f
+        if (opening) {
+            binding.attachmentOptionsContainer.isVisible = true
+        }
+        binding.attachmentOptionsContainer.animate().cancel()
+        binding.attachmentOptionsContainer.animate()
+            .alpha(targetAlpha)
+            .setDuration(180L)
+            .withEndAction {
+                if (!isShowingAttachmentOptions) {
+                    binding.attachmentOptionsContainer.isVisible = false
+                }
+            }
+            .start()
+
         val allButtonContainers = listOfNotNull(
             binding.cameraButtonContainer,
             binding.libraryButtonContainer,
             binding.documentButtonContainer,
             binding.gifButtonContainer
         )
-        val isReversed = isShowingAttachmentOptions // Run the animation in reverse
+        val isReversed = !opening
         val count = allButtonContainers.size
         allButtonContainers.indices.forEach { index ->
             val view = allButtonContainers[index]
             val animation = ValueAnimator.ofObject(FloatEvaluator(), view.alpha, targetAlpha)
-            animation.duration = 250L
-            animation.startDelay = if (isReversed) 50L * (count - index.toLong()) else 50L * index.toLong()
+            animation.duration = 200L
+            animation.startDelay = if (isReversed) 30L * (count - index.toLong()) else 30L * index.toLong()
             animation.addUpdateListener { animator ->
                 view.alpha = animator.animatedValue as Float
             }
             animation.start()
         }
-        isShowingAttachmentOptions = !isShowingAttachmentOptions
+        isShowingAttachmentOptions = opening
 
         // Note: These custom buttons exist invisibly in the layout even when the attachments bar is not
         // expanded so they MUST be disabled in such circumstances.

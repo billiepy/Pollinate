@@ -26,7 +26,9 @@ import java.util.Date
 class InputBarButton : RelativeLayout {
     private val gestureHandler = Handler(Looper.getMainLooper())
     private var isSendButton = false
+    private var isMicButton = false
     private var hasOpaqueBackground = false
+    private var customSizeDp: Int = 0
     @DrawableRes private var iconID = 0
     private var longPressCallback: Runnable? = null
     private var onDownTimestamp = 0L
@@ -37,24 +39,21 @@ class InputBarButton : RelativeLayout {
     var onLongPress: (() -> Unit)? = null
 
     companion object {
-        const val animationDuration = 250.toLong()
+        const val animationDuration = 200.toLong()
         const val longPressDurationThreshold = 250L // ms
     }
 
     private val expandedImageViewPosition by lazy { PointF(0.0f, 0.0f) }
     private val collapsedImageViewPosition by lazy { PointF((expandedSize - collapsedSize) / 2, (expandedSize - collapsedSize) / 2) }
-    private val backgroundColourId by lazy {
-            if (hasOpaqueBackground) {
-                R.attr.input_bar_button_background_opaque
-            } else if (isSendButton) {
-                R.attr.colorAccent
-            } else {
-                R.attr.input_bar_button_background
-            }
-    }
 
-    val expandedSize by lazy { resources.getDimension(R.dimen.input_bar_button_expanded_size) }
-    val collapsedSize by lazy { resources.getDimension(R.dimen.input_bar_button_collapsed_size) }
+    val expandedSize by lazy {
+        if (customSizeDp > 0) toPx(customSizeDp, resources).toFloat()
+        else resources.getDimension(R.dimen.input_bar_button_expanded_size)
+    }
+    val collapsedSize by lazy {
+        if (customSizeDp > 0) toPx(customSizeDp, resources).toFloat()
+        else resources.getDimension(R.dimen.input_bar_button_collapsed_size)
+    }
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
@@ -67,16 +66,22 @@ class InputBarButton : RelativeLayout {
         val size = collapsedSize.toInt()
         result.layoutParams = LayoutParams(size, size)
         result.setBackgroundResource(R.drawable.input_bar_button_background)
-        result.mainColor = context.getColorFromAttr(backgroundColourId)
-        if (hasOpaqueBackground) {
-            result.strokeColor = context.getColorFromAttr(R.attr.input_bar_button_background_opaque_border)
+        result.mainColor = when {
+            isSendButton -> android.graphics.Color.parseColor("#0A84FF")
+            isMicButton -> android.graphics.Color.TRANSPARENT
+            hasOpaqueBackground -> android.graphics.Color.parseColor("#1C1C1E")
+            else -> android.graphics.Color.parseColor("#26252A")
+        }
+        if (hasOpaqueBackground || (!isSendButton && !isMicButton)) {
+            result.strokeColor = android.graphics.Color.parseColor("#38383A")
         }
         result
     }
 
     private val imageView by lazy {
         val result = ImageView(context)
-        val size = toPx(20, resources)
+        val iconDp = if (customSizeDp in 1..36) 18 else 20
+        val size = toPx(iconDp, resources)
         result.layoutParams = LayoutParams(size, size)
         result.scaleType = ImageView.ScaleType.CENTER_INSIDE
         result.setImageResource(iconID)
@@ -90,12 +95,16 @@ class InputBarButton : RelativeLayout {
     constructor(context: Context,
                 @DrawableRes iconID: Int,
                 isSendButton: Boolean = false,
-                hasOpaqueBackground: Boolean = false
+                hasOpaqueBackground: Boolean = false,
+                isMicButton: Boolean = false,
+                sizeDp: Int = 0
     ) : super(context) {
         this.isSendButton = isSendButton
+        this.isMicButton = isMicButton
         this.iconID = iconID
         this.hasOpaqueBackground = hasOpaqueBackground
-        val size = resources.getDimension(R.dimen.input_bar_button_expanded_size).toInt()
+        this.customSizeDp = sizeDp
+        val size = expandedSize.toInt()
         val layoutParams = LayoutParams(size, size)
         this.layoutParams = layoutParams
         addView(imageViewContainer)
@@ -113,19 +122,39 @@ class InputBarButton : RelativeLayout {
     fun getIconID() = iconID
 
     fun expand() {
-        val backgroundFromColor = context.getColorFromAttr(backgroundColourId)
-        val backgroundToColor   = context.getAccentColor()
+        val backgroundFromColor = when {
+            isSendButton -> android.graphics.Color.parseColor("#0A84FF")
+            isMicButton -> android.graphics.Color.TRANSPARENT
+            else -> android.graphics.Color.parseColor("#26252A")
+        }
+        val backgroundToColor = when {
+            isSendButton -> android.graphics.Color.parseColor("#0070F3")
+            isMicButton -> android.graphics.Color.parseColor("#2C2C2E")
+            else -> android.graphics.Color.parseColor("#3A3A3C")
+        }
         GlowViewUtilities.animateColorChange(imageViewContainer, backgroundFromColor, backgroundToColor)
-        imageViewContainer.animateSizeChange(R.dimen.input_bar_button_collapsed_size, R.dimen.input_bar_button_expanded_size, animationDuration)
-        animateImageViewContainerPositionChange(collapsedImageViewPosition, expandedImageViewPosition)
+        if (customSizeDp == 0) {
+            imageViewContainer.animateSizeChange(R.dimen.input_bar_button_collapsed_size, R.dimen.input_bar_button_expanded_size, animationDuration)
+            animateImageViewContainerPositionChange(collapsedImageViewPosition, expandedImageViewPosition)
+        }
     }
 
     fun collapse() {
-        val backgroundFromColor = context.getAccentColor()
-        val backgroundToColor   = context.getColorFromAttr(backgroundColourId)
+        val backgroundFromColor = when {
+            isSendButton -> android.graphics.Color.parseColor("#0070F3")
+            isMicButton -> android.graphics.Color.parseColor("#2C2C2E")
+            else -> android.graphics.Color.parseColor("#3A3A3C")
+        }
+        val backgroundToColor = when {
+            isSendButton -> android.graphics.Color.parseColor("#0A84FF")
+            isMicButton -> android.graphics.Color.TRANSPARENT
+            else -> android.graphics.Color.parseColor("#26252A")
+        }
         GlowViewUtilities.animateColorChange(imageViewContainer, backgroundFromColor, backgroundToColor)
-        imageViewContainer.animateSizeChange(R.dimen.input_bar_button_expanded_size, R.dimen.input_bar_button_collapsed_size, animationDuration)
-        animateImageViewContainerPositionChange(expandedImageViewPosition, collapsedImageViewPosition)
+        if (customSizeDp == 0) {
+            imageViewContainer.animateSizeChange(R.dimen.input_bar_button_expanded_size, R.dimen.input_bar_button_collapsed_size, animationDuration)
+            animateImageViewContainerPositionChange(expandedImageViewPosition, collapsedImageViewPosition)
+        }
     }
 
     private fun animateImageViewContainerPositionChange(startPosition: PointF, endPosition: PointF) {
@@ -141,16 +170,13 @@ class InputBarButton : RelativeLayout {
 
     // Tint the button icon the appropriate colour for the user's theme
     private fun setIconTintColour() {
-        if (isEnabled) {
-            imageView.imageTintList = if (isSendButton) {
-                ColorStateList.valueOf(context.getColorFromAttr(R.attr.message_sent_text_color))
-            } else {
-                ColorStateList.valueOf(context.getColorFromAttr(R.attr.input_bar_button_text_color))
-            }
-        } else {
-            // Use the greyed out colour from the user theme
-            imageView.imageTintList = ColorStateList.valueOf(context.getColorFromAttr(R.attr.disabled))
+        val color = when {
+            !isEnabled -> android.graphics.Color.parseColor("#48484A")
+            isSendButton -> android.graphics.Color.WHITE
+            isMicButton -> android.graphics.Color.parseColor("#8E8E93")
+            else -> android.graphics.Color.parseColor("#E5E5EA")
         }
+        imageView.imageTintList = ColorStateList.valueOf(color)
     }
 
 

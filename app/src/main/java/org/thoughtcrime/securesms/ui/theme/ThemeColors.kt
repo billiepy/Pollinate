@@ -110,24 +110,24 @@ fun accentTextButtonColors() = ButtonDefaults.buttonColors(
 )
 
 // Our themes
-data class ClassicDark(override val accent: Color = primaryGreen) : ThemeColors {
+data class ClassicDark(override val accent: Color = Color(0xFF0A84FF)) : ThemeColors {
     override val isLight = false
     override val danger = dangerDark
     override val warning = primaryOrange
     override val disabled = disabledDark
-    override val background = classicDark0
-    override val backgroundSecondary = classicDark1
-    override val backgroundTertiary = classicDark2
+    override val background = Color.Black
+    override val backgroundSecondary = Color(0xFF1C1C1E)
+    override val backgroundTertiary = Color(0xFF26252A)
     override val onInvertedBackgroundAccent = background
-    override val text = classicDark6
-    override val textSecondary = classicDark5
-    override val borders = classicDark3
-    override val textBubbleSent = classicDark0
-    override val backgroundBubbleReceived = classicDark2
-    override val textBubbleReceived = classicDark6
+    override val text = Color.White
+    override val textSecondary = Color(0xFF8E8E93)
+    override val borders = Color(0xFF38383A)
+    override val textBubbleSent = Color.White
+    override val backgroundBubbleReceived = Color(0xFF26252A)
+    override val textBubbleReceived = Color.White
     override val qrCodeContent = background
     override val qrCodeBackground = text
-    override val textOnAccent = Color.Black
+    override val textOnAccent = Color.White
     override val accentText = accent
     override val textAlert: Color = classicDark0
 }
@@ -154,24 +154,24 @@ data class ClassicLight(override val accent: Color = primaryGreen) : ThemeColors
     override val textAlert: Color = classicLight0
 }
 
-data class OceanDark(override val accent: Color = primaryBlue) : ThemeColors {
+data class OceanDark(override val accent: Color = Color(0xFF0A84FF)) : ThemeColors {
     override val isLight = false
     override val danger = dangerDark
     override val warning = primaryOrange
     override val disabled = disabledDark
-    override val background = oceanDark2
-    override val backgroundSecondary = oceanDark1
-    override val backgroundTertiary = oceanDark2
+    override val background = Color.Black
+    override val backgroundSecondary = Color(0xFF1C1C1E)
+    override val backgroundTertiary = Color(0xFF26252A)
     override val onInvertedBackgroundAccent = background
-    override val text = oceanDark7
-    override val textSecondary = oceanDark5
-    override val borders = oceanDark4
-    override val textBubbleSent = oceanDark0
-    override val backgroundBubbleReceived = oceanDark4
-    override val textBubbleReceived = oceanDark7
+    override val text = Color.White
+    override val textSecondary = Color(0xFF8E8E93)
+    override val borders = Color(0xFF38383A)
+    override val textBubbleSent = Color.White
+    override val backgroundBubbleReceived = Color(0xFF26252A)
+    override val textBubbleReceived = Color.White
     override val qrCodeContent = background
     override val qrCodeBackground = text
-    override val textOnAccent = Color.Black
+    override val textOnAccent = Color.White
     override val accentText = accent
     override val textAlert: Color = oceanDark0
 }
