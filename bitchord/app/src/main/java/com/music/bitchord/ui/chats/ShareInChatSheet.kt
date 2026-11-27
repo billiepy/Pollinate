@@ -37,6 +37,7 @@ import com.music.bitchord.data.chat.ChatBackend
 import com.music.bitchord.data.model.ROW_ART_PX
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
+import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.ui.components.rememberRemoteArtworkUrl
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
@@ -144,8 +145,16 @@ fun ShareInChatSheet(
                         .background(Color.White.copy(alpha = 0.06f))
                         .clickable {
                             haptics.play(Haptic.Select)
+                            val durationMs = TrackMatcher.secondsOf(song.durationText)?.times(1000L) ?: 0L
                             scope.launch {
-                                repository.sendSongCard(chat.id, song.title, song.artist)
+                                repository.sendSongCard(
+                                    conversationId = chat.id,
+                                    title = song.title,
+                                    artist = song.artist,
+                                    mediaId = song.videoId,
+                                    durationMs = durationMs,
+                                    thumbUrl = artUrl,
+                                )
                             }
                             Toast.makeText(context, "Shared in ${chat.name}", Toast.LENGTH_SHORT).show()
                             onDismiss()

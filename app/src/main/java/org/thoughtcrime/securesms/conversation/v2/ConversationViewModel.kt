@@ -587,7 +587,7 @@ class ConversationViewModel @AssistedInject constructor(
             avatarUIData = avatarData,
             // show the pro badge when a conversation/user is pro, except for communities
             showProBadge = conversation.shouldShowProBadge && !conversation.isLocalNumber, // do not show for note to self
-            showListenTogether = conversation.address is org.session.libsession.utilities.Address.Standard && !conversation.isLocalNumber
+            showListenTogether = false
         ).also {
             // also preload the larger version of the avatar in case the user goes to the settings
             avatarData.elements.mapNotNull { it.remoteFile }.forEach {

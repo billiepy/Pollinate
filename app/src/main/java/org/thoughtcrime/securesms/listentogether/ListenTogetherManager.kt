@@ -5,9 +5,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.data.listentogether.SessionJamBridge
+import com.music.bitchord.data.listentogether.SessionJamState
 import dagger.hilt.EntryPoints
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +24,9 @@ import org.session.libsession.messaging.messages.visible.VisibleMessage
 import org.session.libsession.messaging.sending_receiving.MessageSender
 import org.session.libsession.network.SnodeClock
 import org.session.libsession.utilities.Address
+import org.session.libsession.utilities.recipients.displayName
 import org.thoughtcrime.securesms.auth.LoginStateRepository
+import org.thoughtcrime.securesms.database.RecipientRepository
 import org.thoughtcrime.securesms.notifications.NotificationPreferences
 import java.io.File
 import java.text.SimpleDateFormat
@@ -34,12 +35,12 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
-object ListenTogetherManager {
-    const val PREFIX = "\u2063LT1:"
+object ListenTogetherManager : SessionJamBridge.JamBackend {
+    const val PREFIX = ListenTogetherPayload.PREFIX_LT1
     private const val LOG_TAG = "LT"
-    private const val BUILD_TAG = "LT v7.1"
+    private const val BUILD_TAG = "LT v8"
     private const val MAX_LOG_LINES = 50
-    private const val JAM_ACTIVE_IDLE_MS = 120_000L
+    internal const val JAM_ACTIVE_IDLE_MS = 10 * 60 * 1000L
     private const val PEER_REACHABLE_TIMEOUT_MS = 20_000L
     private const val TEST_REPORT_TIMEOUT_MS = 30_000L
     private const val ALIVE_LOG_INTERVAL_MS = 10_000L
@@ -63,16 +64,19 @@ object ListenTogetherManager {
     var snodeClock: SnodeClock? = null
     var messageSender: MessageSender? = null
     var loginStateRepository: LoginStateRepository? = null
+    var recipientRepository: RecipientRepository? = null
     var appContext: Context? = null
 
     var activeRecipientAddress: Address.Conversable? = null
     var currentTrackId: String? = null
+    private var activeJamId: String? = null
+    private var activeJamTitle: String? = null
+    private var activePeerName: String? = null
 
-    private var exoPlayer: ExoPlayer? = null
-    private var attachedAdapter: ExoPlayerAdapter? = null
+    private var playerController: SessionJamBridge.PlayerController? = null
+    private var attachedAdapter: PlayerControllerAdapter? = null
 
     private val jamLock = Any()
-    private var isScreenOpen = false
     private var hasRecentEvent = false
     private var jamExpiryJob: Job? = null
     private var aliveJob: Job? = null
@@ -95,17 +99,12 @@ object ListenTogetherManager {
     @Volatile private var pollerRunning: Boolean = false
     @Volatile private var lastSuccessfulPollElapsedMs: Long? = null
 
-    private var testJob: Job? = null
     private var awaitReportJob: Job? = null
     private var currentTestSummaryId: Long = 0L
     private var testStartNotificationMode: String? = null
     private var pendingControllerCounts: Map<String, Int>? = null
     private var pendingControllerDiag: ListenTogetherSyncEngine.SyncDiagnosticsSnapshot? = null
 
-    private val _testRunning = MutableStateFlow(false)
-    val testRunning: StateFlow<Boolean> = _testRunning.asStateFlow()
-    private val _testStatus = MutableStateFlow<String?>(null)
-    val testStatus: StateFlow<String?> = _testStatus.asStateFlow()
     private val _summary = MutableStateFlow<String?>(null)
     val summary: StateFlow<String?> = _summary.asStateFlow()
     private val _summaryFastModeWarning = MutableStateFlow(false)
@@ -123,27 +122,19 @@ object ListenTogetherManager {
         _logs.value = headerLinesLocked() + logBody.toList()
     }
 
-    private class ExoPlayerAdapter(
-        private val exoPlayer: ExoPlayer,
+    private class PlayerControllerAdapter(
+        private val controller: SessionJamBridge.PlayerController,
     ) : ListenTogetherSyncEngine.PlayerAdapter {
-        override val isReady: Boolean
-            get() = exoPlayer.playbackState == Player.STATE_READY ||
-                exoPlayer.playbackState == Player.STATE_ENDED
-        override val isPlaying: Boolean
-            get() = exoPlayer.isPlaying
-        override val playWhenReady: Boolean
-            get() = exoPlayer.playWhenReady
-        override val currentPositionMs: Long
-            get() = exoPlayer.currentPosition
-        override val playbackSpeed: Float
-            get() = exoPlayer.playbackParameters.speed
+        override val isReady: Boolean get() = controller.isReady
+        override val isPlaying: Boolean get() = controller.isPlaying
+        override val playWhenReady: Boolean get() = controller.playWhenReady
+        override val currentPositionMs: Long get() = controller.currentPositionMs
+        override val playbackSpeed: Float get() = controller.playbackSpeed
 
-        override fun play() = exoPlayer.play()
-        override fun pause() = exoPlayer.pause()
-        override fun seekTo(positionMs: Long) = exoPlayer.seekTo(positionMs)
-        override fun setPlaybackSpeed(speed: Float) {
-            exoPlayer.playbackParameters = PlaybackParameters(speed)
-        }
+        override fun play() = controller.play()
+        override fun pause() = controller.pause()
+        override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
+        override fun setPlaybackSpeed(speed: Float) = controller.setPlaybackSpeed(speed)
     }
 
     private val engine = ListenTogetherSyncEngine(
@@ -154,7 +145,7 @@ object ListenTogetherManager {
         elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
         resyncClock = { snodeClock?.resyncClock() ?: false },
         getSenderId = { loginStateRepository?.getLocalNumber() ?: "local" },
-        getTrackId = { currentTrackId },
+        getTrackId = { currentTrackId ?: playerController?.currentMediaId },
         canSend = {
             val address = activeRecipientAddress
             val ctx = appContext
@@ -166,16 +157,12 @@ object ListenTogetherManager {
             }
         },
         sendTransport = { payload ->
-            val address = activeRecipientAddress ?: error("No active recipient")
-            val sender = messageSender ?: error("MessageSender unavailable")
-            val visibleMessage = VisibleMessage(text = PREFIX + payload.toJson()).apply {
-                specifiedTtl = 30_000L // 30 second TTL
-            }
-            sender.sendNonDurably(visibleMessage, address, isSyncMessage = false)
+            sendPayloadOverSession(payload)
             if (payload.type != ListenTogetherPayload.TYPE_PING &&
                 payload.type != ListenTogetherPayload.TYPE_PONG &&
                 payload.type != ListenTogetherPayload.TYPE_TEST_END &&
-                payload.type != ListenTogetherPayload.TYPE_TEST_REPORT
+                payload.type != ListenTogetherPayload.TYPE_TEST_REPORT &&
+                payload.type != ListenTogetherPayload.TYPE_END
             ) {
                 recordJamActivity()
             }
@@ -196,9 +183,23 @@ object ListenTogetherManager {
         getReceiverDeviceInfo = {
             val ctx = appContext
             val notifMode = getNotificationMode(ctx)
-            val jamRunning = ListenTogetherService.isRunning
+            val jamRunning = _jamActive.value && playerController != null
             val batteryOpt = isBatteryOptimizationIgnored(ctx)
             Triple(notifMode, jamRunning, batteryOpt)
+        },
+        onRemoteTrackChanged = { mediaId ->
+            currentTrackId = mediaId
+            publishJamState()
+            SessionJamBridge.runWithPlayerOrQueue { controller ->
+                controller.loadTrack(
+                    mediaId = mediaId,
+                    title = null,
+                    artist = null,
+                    durationMs = null,
+                    thumbUrl = null,
+                    autoPlay = false,
+                )
+            }
         },
     )
 
@@ -206,43 +207,175 @@ object ListenTogetherManager {
         runCatching { android.util.Log.i(LOG_TAG, BUILD_TAG) }
     }
 
-    fun onScreenOpened(context: Context? = null, address: Address.Conversable? = null) {
-        if (context != null) {
-            appContext = context.applicationContext
-            ensureDependencies(context)
-            flushPendingFileLines()
-        }
-        if (address != null) {
-            if (activeRecipientAddress != null && activeRecipientAddress != address) {
-                lastHeardElapsedMs = null
-                synchronized(logLock) {
-                    currentRttMs = null
-                    publishLogsLocked()
-                }
-            }
-            activeRecipientAddress = address
-        }
-        synchronized(jamLock) {
-            isScreenOpen = true
-            _jamActive.value = true
-            jamExpiryJob?.cancel()
-            jamExpiryJob = null
-            ensureAliveLoopStartedLocked()
-        }
-        startPeerStatusTicker()
-        refreshPeerStatus()
-        appContext?.let { ListenTogetherService.start(it) }
-        engine.startPingLoop()
+    fun init(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        SessionJamBridge.appContext = appCtx
+        SessionJamBridge.backend = this
+        ensureDependencies(appCtx)
+        flushPendingFileLines()
     }
 
-    fun onScreenClosed() {
+    private suspend fun sendPayloadOverSession(payload: ListenTogetherPayload) {
+        val address = activeRecipientAddress ?: error("No active recipient")
+        val sender = messageSender ?: error("MessageSender unavailable")
+        val visibleMessage = VisibleMessage(text = PREFIX + payload.toJson()).apply {
+            specifiedTtl = 30_000L // 30 second TTL
+        }
+        sender.sendNonDurably(visibleMessage, address, isSyncMessage = false)
+    }
+
+    private fun publishJamState() {
+        SessionJamBridge.updateState(
+            SessionJamState(
+                active = _jamActive.value,
+                jamId = activeJamId,
+                title = activeJamTitle,
+                peerAddress = activeRecipientAddress?.address,
+                peerName = activePeerName,
+                currentTrackId = currentTrackId ?: playerController?.currentMediaId,
+            )
+        )
+    }
+
+    override fun joinJam(conversationId: String, jamId: String, title: String, peerName: String) {
+        val address = runCatching { Address.fromSerialized(conversationId) as? Address.Conversable }.getOrNull()
+        if (address == null) {
+            addLog("Cannot join jam for non-Session conversation $conversationId")
+            return
+        }
+        appContext?.let { ensureDependencies(it) }
+
+        val switchingJam = activeJamId != null && activeJamId != jamId
+        if (switchingJam) {
+            engine.resetSyncState()
+        }
+
+        val controller = playerController ?: SessionJamBridge.currentController()
+        if (controller != null) {
+            playerController = controller
+            currentTrackId = controller.currentMediaId
+            if (attachedAdapter == null) {
+                val adapter = PlayerControllerAdapter(controller)
+                attachedAdapter = adapter
+                engine.attachPlayer(adapter)
+            }
+        }
+
+        activeRecipientAddress = address
+        activeJamId = jamId
+        activeJamTitle = title
+        activePeerName = peerName
+
         synchronized(jamLock) {
-            isScreenOpen = false
+            hasRecentEvent = true
             _jamActive.value = true
+            ensureAliveLoopStartedLocked()
             scheduleJamExpiryLocked()
+        }
+        publishJamState()
+        startPeerStatusTicker()
+        refreshPeerStatus()
+
+        val now = getNow()
+        val trackId = currentTrackId.orEmpty()
+        val pos = controller?.currentPositionMs?.coerceAtLeast(0L) ?: 0L
+        val playing = controller?.isPlaying == true || controller?.playWhenReady == true
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                sendPayloadOverSession(
+                    ListenTogetherPayload.join(
+                        jamId = jamId,
+                        title = title,
+                        seq = now,
+                        trackId = trackId,
+                        positionMs = pos,
+                        isPlaying = playing,
+                        anchorMs = now,
+                        sentAtMs = now,
+                    )
+                )
+            }.onFailure {
+                addLog("Failed to send JOIN: ${it.message}")
+            }
+        }
+        if (trackId.isNotBlank()) {
+            engine.onUserTrack(pos)
+        }
+    }
+
+    override fun endJam() {
+        val targetAddress = activeRecipientAddress
+        val jamId = activeJamId
+        val now = getNow()
+        if (targetAddress != null && messageSender != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val visibleMessage = VisibleMessage(
+                        text = PREFIX + ListenTogetherPayload.end(
+                            jamId = jamId,
+                            seq = now,
+                            sentAtMs = now,
+                        ).toJson()
+                    ).apply {
+                        specifiedTtl = 30_000L
+                    }
+                    messageSender?.sendNonDurably(visibleMessage, targetAddress, isSyncMessage = false)
+                }
+            }
+        }
+        clearJamLocalState()
+    }
+
+    private fun clearJamLocalState() {
+        synchronized(jamLock) {
+            hasRecentEvent = false
+            _jamActive.value = false
+            jamExpiryJob?.cancel()
+            jamExpiryJob = null
+            aliveJob?.cancel()
+            aliveJob = null
         }
         stopPeerStatusTicker()
         engine.stopPingLoop()
+        engine.resetSyncState()
+        activeJamId = null
+        activeJamTitle = null
+        activePeerName = null
+        activeRecipientAddress = null
+        publishJamState()
+    }
+
+    override fun playSongCard(
+        mediaId: String?,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        thumbUrl: String?,
+    ) {
+        if (mediaId.isNullOrBlank()) return
+        SessionJamBridge.runWithPlayerOrQueue { controller ->
+            if (controller.currentMediaId == mediaId && controller.isPlaying) {
+                controller.pause()
+                if (_jamActive.value) {
+                    onUserPause(controller.currentPositionMs.coerceAtLeast(0L))
+                }
+            } else {
+                controller.loadTrack(
+                    mediaId = mediaId,
+                    title = title,
+                    artist = artist,
+                    durationMs = durationMs.takeIf { it > 0L },
+                    thumbUrl = thumbUrl,
+                    autoPlay = true,
+                )
+                currentTrackId = mediaId
+                if (_jamActive.value) {
+                    publishJamState()
+                    onUserTrack(mediaId, 0L)
+                }
+            }
+        }
     }
 
     fun recordJamActivity() {
@@ -264,12 +397,11 @@ object ListenTogetherManager {
                     val ago = ((SystemClock.elapsedRealtime() - it).coerceAtLeast(0L)) / 1000L
                     "$ago s ago"
                 } ?: "never"
-                val jamServiceStr = if (ListenTogetherService.isRunning) "yes" else "no"
                 val ctx = appContext
                 val pm = ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager
                 val screenStr = if (pm?.isInteractive != false) "on" else "off"
                 val batteryOptStr = if (isBatteryOptimizationIgnored(ctx)) "yes" else "no"
-                addLog("alive: poller running $pollerStr, last successful poll $lastPollStr, jam service $jamServiceStr, screen $screenStr, battery optimization ignored $batteryOptStr")
+                addLog("alive: poller running $pollerStr, last successful poll $lastPollStr, player attached ${playerController != null}, screen $screenStr, battery optimization ignored $batteryOptStr")
             }
         }
     }
@@ -279,60 +411,53 @@ object ListenTogetherManager {
         lateinit var job: Job
         job = scope.launch {
             delay(JAM_ACTIVE_IDLE_MS)
-            var shouldStopService = false
-            synchronized(jamLock) {
-                if (jamExpiryJob === job) {
-                    hasRecentEvent = false
-                    _jamActive.value = isScreenOpen
-                    shouldStopService = !isScreenOpen
-                    if (!isScreenOpen) {
-                        aliveJob?.cancel()
-                        aliveJob = null
-                    }
-                }
+            val shouldEnd = synchronized(jamLock) {
+                jamExpiryJob === job
             }
-            if (shouldStopService) {
-                ListenTogetherService.stop(appContext)
+            if (shouldEnd) {
+                addLog("Jam ended after 10 min without events")
+                clearJamLocalState()
             }
         }
         jamExpiryJob = job
     }
 
-    fun attachPlayer(player: ExoPlayer?, trackId: String?, address: Address.Conversable?, context: Context) {
-        this.exoPlayer = player
-        this.currentTrackId = trackId
-        this.activeRecipientAddress = address
-        this.appContext = context.applicationContext
-        ensureDependencies(context)
-
-        val adapter = player?.let { ExoPlayerAdapter(it) }
+    override fun attachPlayer(controller: SessionJamBridge.PlayerController?) {
+        this.playerController = controller
+        this.currentTrackId = controller?.currentMediaId
+        val adapter = controller?.let { PlayerControllerAdapter(it) }
         this.attachedAdapter = adapter
         engine.attachPlayer(adapter)
-    }
-
-    fun detachPlayer(player: ExoPlayer?) {
-        if (this.exoPlayer == player) {
-            engine.detachPlayer(attachedAdapter)
-            this.attachedAdapter = null
-            this.exoPlayer = null
+        if (_jamActive.value) {
+            publishJamState()
         }
     }
 
-    fun onTrackLoading() {
+    override fun detachPlayer(controller: SessionJamBridge.PlayerController?) {
+        if (this.playerController === controller) {
+            engine.detachPlayer(attachedAdapter)
+            this.attachedAdapter = null
+            this.playerController = null
+        }
+    }
+
+    override fun onTrackLoading() {
         engine.onTrackLoading()
     }
 
-    fun onPlayerReady() {
+    override fun onPlayerReady() {
+        currentTrackId = playerController?.currentMediaId ?: currentTrackId
         engine.onPlayerReady()
     }
 
     private fun ensureDependencies(context: Context) {
-        if (snodeClock == null || messageSender == null || loginStateRepository == null) {
+        if (snodeClock == null || messageSender == null || loginStateRepository == null || recipientRepository == null) {
             try {
                 val entryPoint = EntryPoints.get(context.applicationContext, ListenTogetherEntryPoint::class.java)
                 snodeClock = entryPoint.snodeClock()
                 messageSender = entryPoint.messageSender()
                 loginStateRepository = entryPoint.loginStateRepository()
+                recipientRepository = entryPoint.recipientRepository()
             } catch (e: Exception) {
                 android.util.Log.e(LOG_TAG, "Failed to resolve EntryPoint dependencies", e)
             }
@@ -488,29 +613,40 @@ object ListenTogetherManager {
         }
     }
 
-    fun onUserPlay(positionMs: Long) {
+    override fun onUserPlay(positionMs: Long) {
+        if (!_jamActive.value) return
         recordJamActivity()
         engine.onUserPlay(positionMs)
     }
 
-    fun onUserPause(positionMs: Long) {
+    override fun onUserPause(positionMs: Long) {
+        if (!_jamActive.value) return
         recordJamActivity()
         engine.onUserPause(positionMs)
     }
 
-    fun onUserSeek(positionMs: Long) {
+    override fun onUserSeek(positionMs: Long) {
+        if (!_jamActive.value) return
         recordJamActivity()
         engine.onUserSeek(positionMs)
     }
 
-    fun onUserTrack(positionMs: Long) {
+    override fun onUserTrack(mediaId: String, positionMs: Long) {
+        currentTrackId = mediaId
+        if (!_jamActive.value) return
+        publishJamState()
         recordJamActivity()
         engine.onUserTrack(positionMs)
     }
 
-    fun onPlaybackStateChanged(isPlaying: Boolean) = engine.onPlaybackStateChanged(isPlaying)
+    override fun onPlaybackStateChanged(isPlaying: Boolean) {
+        if (_jamActive.value) {
+            engine.onPlaybackStateChanged(isPlaying)
+        }
+    }
 
     fun sendEvent(type: String, positionMs: Long, isPlaying: Boolean) {
+        if (!_jamActive.value) return
         if (type != "HEARTBEAT") {
             recordJamActivity()
         }
@@ -523,10 +659,7 @@ object ListenTogetherManager {
         threadAddress: Address.Conversable,
         payloadJson: String,
     ) {
-        ensureDependencies(context)
-        if (appContext == null) {
-            appContext = context.applicationContext
-        }
+        init(context)
         val now = getNow()
         val isForeground = isAppInForeground()
         val notifMode = getNotificationMode(context)
@@ -539,11 +672,67 @@ object ListenTogetherManager {
             return
         }
 
+        if (payload.type == ListenTogetherPayload.TYPE_END) {
+            markPeerHeard()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            if (matchesJam && _jamActive.value) {
+                addLog("[$timeStr] Recv: END (jam=${payload.id})$metaSuffix")
+                clearJamLocalState()
+            }
+            return
+        }
+
+        if (payload.type == ListenTogetherPayload.TYPE_JOIN) {
+            markPeerHeard()
+            val resolvedPeerName = runCatching {
+                recipientRepository?.getRecipientSync(threadAddress)?.displayName()
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: activePeerName ?: sender.take(12)
+
+            val incomingJamId = payload.id ?: activeJamId ?: "jam"
+            if (activeJamId != null && activeJamId != incomingJamId) {
+                engine.resetSyncState()
+            }
+            activeRecipientAddress = threadAddress
+            activeJamId = incomingJamId
+            activeJamTitle = payload.title ?: activeJamTitle ?: "Listen Together"
+            activePeerName = resolvedPeerName
+            recordJamActivity()
+            publishJamState()
+            startPeerStatusTicker()
+            SessionJamBridge.ensurePlaybackServiceStarted()
+            addLog("[$timeStr] Recv: JOIN (jam=$incomingJamId, track=${payload.trackId})$metaSuffix")
+
+            if (payload.trackId.isNotBlank() && payload.trackId != "unknown") {
+                val isScreenOn = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+                engine.onEventReceived(
+                    sender = sender,
+                    payload = payload.copy(type = if (payload.isPlaying) "PLAY" else "TRACK"),
+                    timeStr = timeStr,
+                    metaSuffix = metaSuffix,
+                    isScreenOn = isScreenOn,
+                )
+            } else {
+                val localTrack = currentTrackId ?: playerController?.currentMediaId
+                if (!localTrack.isNullOrBlank()) {
+                    val controller = playerController
+                    val pos = controller?.currentPositionMs?.coerceAtLeast(0L) ?: 0L
+                    val playing = controller?.isPlaying == true || controller?.playWhenReady == true
+                    currentTrackId = localTrack
+                    engine.sendEvent(if (playing) "PLAY" else "PAUSE", pos, playing)
+                }
+            }
+            return
+        }
+
         if (payload.type != ListenTogetherPayload.TYPE_PING &&
             payload.type != ListenTogetherPayload.TYPE_PONG &&
             payload.type != ListenTogetherPayload.TYPE_TEST_END &&
             payload.type != ListenTogetherPayload.TYPE_TEST_REPORT
         ) {
+            if (!_jamActive.value) {
+                // Ignore stale control packets if no jam is active.
+                return
+            }
             recordJamActivity()
         }
 
@@ -560,79 +749,6 @@ object ListenTogetherManager {
             metaSuffix = metaSuffix,
             isScreenOn = isScreenOn,
         )
-    }
-
-    fun runTestScript() {
-        val p = exoPlayer ?: return
-        if (currentTrackId == null) return
-        testJob?.cancel()
-        awaitReportJob?.cancel()
-        awaitReportJob = null
-        pendingControllerCounts = null
-        pendingControllerDiag = null
-        _summary.value = null
-        val modeAtStart = getNotificationMode(appContext)
-        testStartNotificationMode = modeAtStart
-        _summaryFastModeWarning.value = (modeAtStart == "Fast")
-        engine.resetDiagnostics()
-        addLog("Test started | Notification mode: $modeAtStart")
-        _testRunning.value = true
-        testJob = scope.launch {
-            try {
-                _testStatus.value = "Initial PLAY (3s)"
-                p.play()
-                onUserPlay(p.currentPosition)
-                delay(3_000L)
-
-                repeat(10) { idx ->
-                    _testStatus.value = "Cycle ${idx + 1}/10: PAUSE (3s)"
-                    p.pause()
-                    onUserPause(p.currentPosition)
-                    delay(3_000L)
-
-                    _testStatus.value = "Cycle ${idx + 1}/10: PLAY (3s)"
-                    p.play()
-                    onUserPlay(p.currentPosition)
-                    delay(3_000L)
-                }
-
-                val dur = p.duration.coerceAtLeast(30_000L)
-                val seekFractions = listOf(0.15, 0.35, 0.55, 0.25, 0.70)
-                seekFractions.forEachIndexed { idx, frac ->
-                    _testStatus.value = "Seek ${idx + 1}/5 (4s)"
-                    val target = (dur * frac).toLong().coerceIn(0L, dur)
-                    p.seekTo(target)
-                    onUserSeek(target)
-                    delay(4_000L)
-                }
-
-                _testStatus.value = "PAUSE hold (45s)"
-                p.pause()
-                onUserPause(p.currentPosition)
-                delay(45_000L)
-
-                _testStatus.value = "PLAY hold (30s)"
-                p.play()
-                onUserPlay(p.currentPosition)
-                delay(30_000L)
-
-                _testStatus.value = "Sending TEST_END..."
-                delay(800L)
-                engine.sendTestEnd()
-            } finally {
-                _testRunning.value = false
-                _testStatus.value = null
-            }
-        }
-    }
-
-    fun stopTestScript() {
-        testJob?.cancel()
-        testJob = null
-        awaitReportJob?.cancel()
-        awaitReportJob = null
-        _testRunning.value = false
-        _testStatus.value = null
     }
 
     private fun handleControllerTestEnd(
@@ -678,10 +794,7 @@ object ListenTogetherManager {
         return buildString {
             appendLine("Build: $BUILD_TAG")
             appendLine("Notification mode: $notifModeAtStart")
-            if (notifModeAtStart == "Fast") {
-                appendLine("WARNING: Notification mode is Fast (FCM push)")
-            }
-            appendLine("Jam service running: ${if (ListenTogetherService.isRunning) "yes" else "no"}")
+            appendLine("Jam active: ${if (jamActive.value) "yes" else "no"}")
             appendLine("Poll interval in effect: ${if (jamActive.value) 1 else 2}s")
             appendLine("Events sent: PLAY ${s("PLAY")} | PAUSE ${s("PAUSE")} | SEEK ${s("SEEK")} | HEARTBEAT ${s("HEARTBEAT")}$extraTrack")
             appendLine("PING RTT: $rttStats")
@@ -705,7 +818,7 @@ object ListenTogetherManager {
                     val hbMax = hbSorted.lastOrNull()?.let { "${it}ms" } ?: "--"
 
                     report.notifMode?.let { appendLine("Notification mode: $it") }
-                    report.jamServiceRunning?.let { appendLine("Jam service running: ${if (it) "yes" else "no"}") }
+                    report.jamServiceRunning?.let { appendLine("Jam player attached: ${if (it) "yes" else "no"}") }
                     report.batteryOptIgnored?.let { appendLine("Battery optimization ignored: ${if (it) "yes" else "no"}") }
                     appendLine("Screen on/off (recv): ${report.screenOnRecv}/$totalScreen ($onPct%) on | ${report.screenOffRecv}/$totalScreen ($offPct%) off")
                     appendLine("Events (sent/recv): PLAY ${s("PLAY")}/${r("PLAY")} | PAUSE ${s("PAUSE")}/${r("PAUSE")} | SEEK ${s("SEEK")}/${r("SEEK")} | HEARTBEAT ${s("HEARTBEAT")}/${r("HEARTBEAT")}$extraRecvTrack")
@@ -743,7 +856,7 @@ object ListenTogetherManager {
         return buildString {
             appendLine("Build: $BUILD_TAG")
             appendLine("Notification mode: ${getNotificationMode(appContext)}")
-            appendLine("Jam service running: ${if (ListenTogetherService.isRunning) "yes" else "no"}")
+            appendLine("Jam active: ${if (jamActive.value) "yes" else "no"}")
             appendLine("Poll interval in effect: ${if (jamActive.value) 1 else 2}s")
             appendLine("Screen on/off (recv): ${diag.screenOnRecv}/$totalScreen ($onPct%) on | ${diag.screenOffRecv}/$totalScreen ($offPct%) off")
             appendLine("Events (sent/recv): PLAY ${s("PLAY")}/${r("PLAY")} | PAUSE ${s("PAUSE")}/${r("PAUSE")} | SEEK ${s("SEEK")}/${r("SEEK")} | HEARTBEAT ${s("HEARTBEAT")}/${r("HEARTBEAT")}$extraTrack")

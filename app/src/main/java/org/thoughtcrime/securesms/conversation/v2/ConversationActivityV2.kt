@@ -1062,10 +1062,6 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
                 onAvatarPressed = {
                     val intent = ConversationSettingsActivity.createIntent(this, address)
                     settingsLauncher.launch(intent)
-                },
-                onListenTogetherPressed = {
-                    val intent = org.thoughtcrime.securesms.listentogether.ListenTogetherActivity.createIntent(this, address)
-                    startActivity(intent)
                 }
             )
         }

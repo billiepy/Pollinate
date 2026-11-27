@@ -135,6 +135,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         initializeLogging()
         initializeCrashHandling()
         com.music.bitchord.BitChordInit.onCreate(this)
+        org.thoughtcrime.securesms.listentogether.ListenTogetherManager.init(this)
         com.music.bitchord.data.chat.ChatBackend.repository = sessionChatRepository.get()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 

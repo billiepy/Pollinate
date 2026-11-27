@@ -2,11 +2,8 @@ package org.thoughtcrime.securesms.listentogether
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-
-@RunWith(RobolectricTestRunner::class)
 class ListenTogetherPayloadTest {
 
     @Test
@@ -75,5 +72,44 @@ class ListenTogetherPayloadTest {
         val payload = ListenTogetherPayload.testReport(seq = 100L, sentAtMs = 1_700_000_010_000L, report = report)
         val parsed = ListenTogetherPayload.fromJson(payload.toJson())
         assertEquals(payload, parsed)
+    }
+
+    @Test
+    fun jamInviteAndSongShareWireParsingAndFriendlyPreviews() {
+        val jam = ListenTogetherPayload.JamInviteMessage(jamId = "JAM842", title = "Late Night Mix")
+        val jamWire = jam.toWireMessage()
+        assertEquals(true, jamWire.startsWith(ListenTogetherPayload.PREFIX_JAM1))
+        val parsedJam = ListenTogetherPayload.parseJamInvite(jamWire)
+        assertEquals(jam, parsedJam)
+        assertEquals("Jam invite", ListenTogetherPayload.formatFriendlyMessagePreview(jamWire))
+        assertNull(ListenTogetherPayload.parseJamInvite("plain text"))
+        assertNull(ListenTogetherPayload.parseJamInvite("${ListenTogetherPayload.PREFIX_JAM1}{bad"))
+
+        val song = ListenTogetherPayload.SongShareMessage(
+            mediaId = "dQw4w9WgXcQ",
+            title = "After Hours",
+            artist = "The Weeknd",
+            durationMs = 361_000L,
+            thumbUrl = "https://example.com/art.jpg",
+        )
+        val songWire = song.toWireMessage()
+        assertEquals(true, songWire.startsWith(ListenTogetherPayload.PREFIX_SONG1))
+        val parsedSong = ListenTogetherPayload.parseSongShare(songWire)
+        assertEquals(song, parsedSong)
+        assertEquals("Song: After Hours", ListenTogetherPayload.formatFriendlyMessagePreview(songWire))
+        assertNull(ListenTogetherPayload.parseSongShare("plain text"))
+
+        val join = ListenTogetherPayload.join(
+            jamId = "JAM842",
+            title = "Late Night Mix",
+            seq = 1_700_000_000_001L,
+            trackId = "dQw4w9WgXcQ",
+            positionMs = 12_345L,
+            isPlaying = true,
+            anchorMs = 1_700_000_000_000L,
+            sentAtMs = 1_700_000_000_001L,
+        )
+        assertEquals(join, ListenTogetherPayload.fromJson(join.toJson()))
+        assertEquals("", ListenTogetherPayload.formatFriendlyMessagePreview(ListenTogetherPayload.PREFIX_LT1 + join.toJson()))
     }
 }

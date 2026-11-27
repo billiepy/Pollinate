@@ -116,20 +116,6 @@ class ConversationSettingsViewModel @AssistedInject constructor(
         )
     }
 
-    private val optionListenTogether: OptionsItem by lazy {
-        OptionsItem(
-            name = "Listen Together (test)",
-            icon = R.drawable.play,
-            onClick = {
-                viewModelScope.launch {
-                    val target = recipient?.address as? org.session.libsession.utilities.Address.Conversable
-                    val intent = org.thoughtcrime.securesms.listentogether.ListenTogetherActivity.createIntent(context, target)
-                    navigator.navigateToIntent(intent)
-                }
-            }
-        )
-    }
-
     private val optionSearch: OptionsItem by lazy{
         OptionsItem(
             name = context.getString(R.string.searchConversation),
@@ -530,10 +516,6 @@ class ConversationSettingsViewModel @AssistedInject constructor(
                     optionCopyAccountId,
                     optionSearch
                 ))
-
-                if (network.loki.messenger.BuildConfig.DEBUG) {
-                    mainOptions.add(optionListenTogether)
-                }
 
                 // these options are only for users who aren't blocked
                 if(!conversation.blocked) {

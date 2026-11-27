@@ -204,13 +204,15 @@ class ReceivedMessageProcessor @Inject constructor(
             is VisibleMessage -> {
                 val body = message.text
                 if (body != null && body.startsWith(org.thoughtcrime.securesms.listentogether.ListenTogetherManager.PREFIX)) {
-                    val payloadJson = body.removePrefix(org.thoughtcrime.securesms.listentogether.ListenTogetherManager.PREFIX)
-                    org.thoughtcrime.securesms.listentogether.ListenTogetherManager.onEventReceived(
-                        context = this@ReceivedMessageProcessor.context,
-                        sender = message.sender ?: threadAddress.address,
-                        threadAddress = threadAddress,
-                        payloadJson = payloadJson,
-                    )
+                    if (!message.isSenderSelf) {
+                        val payloadJson = body.removePrefix(org.thoughtcrime.securesms.listentogether.ListenTogetherManager.PREFIX)
+                        org.thoughtcrime.securesms.listentogether.ListenTogetherManager.onEventReceived(
+                            context = this@ReceivedMessageProcessor.context,
+                            sender = message.sender ?: threadAddress.address,
+                            threadAddress = threadAddress,
+                            payloadJson = payloadJson,
+                        )
+                    }
                     return
                 }
 

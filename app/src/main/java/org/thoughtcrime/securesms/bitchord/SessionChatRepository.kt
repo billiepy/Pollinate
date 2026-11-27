@@ -14,6 +14,8 @@ import com.music.bitchord.data.chat.MessageReaction
 import com.music.bitchord.data.chat.MessageReply
 import com.music.bitchord.data.chat.MessageType
 import com.music.bitchord.data.chat.NotificationLevel
+import com.music.bitchord.data.listentogether.SessionJamBridge
+import com.music.bitchord.data.listentogether.SessionJamState
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,6 +73,7 @@ import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.database.model.NotifyType
 import org.thoughtcrime.securesms.database.model.ThreadRecord
 import org.thoughtcrime.securesms.dependencies.ConfigFactory
+import org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
 import org.thoughtcrime.securesms.pro.ProStatusManager
 import org.thoughtcrime.securesms.repository.ConversationRepository
 import org.thoughtcrime.securesms.sskenvironment.TypingStatusRepository
@@ -78,6 +81,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -335,8 +339,9 @@ class SessionChatRepository @Inject constructor(
             dummyMessages,
             dummyReactions,
             dummySavedIds,
-        ) { _, dummiesByConvo, reactions, savedIds ->
-            val realMessages = readSessionMessages(conversable, conversationId)
+            SessionJamBridge.state,
+        ) { _, dummiesByConvo, reactions, savedIds, jamState ->
+            val realMessages = readSessionMessages(conversable, conversationId, jamState)
             val appendedDummies = dummiesByConvo[conversationId].orEmpty()
             val merged = mergeMessagesSorted(realMessages, appendedDummies)
             assignHeadersAndLocalState(
@@ -384,6 +389,7 @@ class SessionChatRepository @Inject constructor(
     private fun readSessionMessages(
         address: Address.Conversable,
         conversationId: String,
+        jamState: SessionJamState = SessionJamBridge.state.value,
     ): List<Message> {
         if (loginStateRepository.peekLoginState() == null) return emptyList()
         val threadId = threadDatabase.getThreadId(address) ?: return emptyList()
@@ -395,10 +401,12 @@ class SessionChatRepository @Inject constructor(
             val reader = mmsSmsDatabase.readerFor(cursor)
             var record = reader.next
             while (record != null) {
+                val body = record.body
                 if (!record.isDeleted &&
                     !record.isControlMessage &&
                     !record.isUnsupportedMessage &&
-                    record.body.isNotBlank()
+                    body.isNotBlank() &&
+                    !body.startsWith(ListenTogetherPayload.PREFIX_LT1)
                 ) {
                     val sentTs = record.dateSent
 
@@ -418,6 +426,11 @@ class SessionChatRepository @Inject constructor(
                         null
                     }
                     val msgId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
+                    val messageType = mapBodyToMessageType(
+                        body = body,
+                        senderName = senderName,
+                        jamState = jamState,
+                    )
 
                     result.add(
                         Message(
@@ -425,7 +438,7 @@ class SessionChatRepository @Inject constructor(
                             conversationId = conversationId,
                             senderName = senderName,
                             isFromMe = record.isOutgoing,
-                            type = MessageType.Text(record.body),
+                            type = messageType,
                             timestampMs = sentTs,
                             deliveryStatus = status,
                         )
@@ -435,6 +448,43 @@ class SessionChatRepository @Inject constructor(
             }
         }
         return result
+    }
+
+    private fun mapBodyToMessageType(
+        body: String,
+        senderName: String,
+        jamState: SessionJamState,
+    ): MessageType {
+        ListenTogetherPayload.parseJamInvite(body)?.let { invite ->
+            val joined = jamState.active && jamState.jamId == invite.jamId
+            return MessageType.JamInvite(
+                title = invite.title,
+                hostName = senderName,
+                listenerCount = if (joined) 2 else 1,
+                inviteCode = invite.jamId.take(8),
+                jamId = invite.jamId,
+                isJoined = joined,
+            )
+        }
+        ListenTogetherPayload.parseSongShare(body)?.let { song ->
+            return MessageType.SongCard(
+                title = song.title,
+                artist = song.artist,
+                duration = formatTrackDuration(song.durationMs),
+                mediaId = song.mediaId,
+                durationMs = song.durationMs,
+                thumbUrl = song.thumbUrl,
+            )
+        }
+        return MessageType.Text(body)
+    }
+
+    private fun formatTrackDuration(durationMs: Long): String {
+        if (durationMs <= 0L) return "0:00"
+        val totalSec = durationMs / 1000L
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        return String.format(Locale.US, "%d:%02d", mins, secs)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -550,21 +600,92 @@ class SessionChatRepository @Inject constructor(
         }
     }
 
-    override suspend fun sendSongCard(conversationId: String, title: String, artist: String) {
-        appendDummyMessage(
-            conversationId = conversationId,
-            type = MessageType.SongCard(title = title, artist = artist),
-            replyTo = null,
-        )
+    override suspend fun sendSongCard(
+        conversationId: String,
+        title: String,
+        artist: String,
+        mediaId: String?,
+        durationMs: Long,
+        thumbUrl: String?,
+    ) {
+        val address = tryParseStandardAddress(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            appendDummyMessage(
+                conversationId = conversationId,
+                type = MessageType.SongCard(
+                    title = title,
+                    artist = artist,
+                    duration = formatTrackDuration(durationMs),
+                    mediaId = mediaId,
+                    durationMs = durationMs,
+                    thumbUrl = thumbUrl,
+                ),
+                replyTo = null,
+            )
+            return
+        }
+
+        val wire = ListenTogetherPayload.SongShareMessage(
+            mediaId = mediaId.orEmpty(),
+            title = title,
+            artist = artist,
+            durationMs = durationMs.coerceAtLeast(0L),
+            thumbUrl = thumbUrl,
+        ).toWireMessage()
+        sendSessionTextPayload(address, wire)
     }
 
     override suspend fun sendJamInvite(conversationId: String, title: String) {
-        val selfName = localSettings.value.displayName ?: context.getString(R.string.you)
-        appendDummyMessage(
-            conversationId = conversationId,
-            type = MessageType.JamInvite(title = title, hostName = selfName),
-            replyTo = null,
-        )
+        val address = tryParseStandardAddress(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            val selfName = localSettings.value.displayName ?: context.getString(R.string.you)
+            appendDummyMessage(
+                conversationId = conversationId,
+                type = MessageType.JamInvite(title = title, hostName = selfName),
+                replyTo = null,
+            )
+            return
+        }
+
+        val jamId = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.US)
+        val wire = ListenTogetherPayload.JamInviteMessage(
+            jamId = jamId,
+            title = title.ifBlank { "Listen Together" },
+        ).toWireMessage()
+        sendSessionTextPayload(address, wire)
+    }
+
+    private suspend fun sendSessionTextPayload(address: Address.Standard, payloadText: String) {
+        withContext(Dispatchers.Default) {
+            val threadRecipient = recipientRepository.getRecipientSync(address)
+            beforeSendApproveIfNeeded(address, threadRecipient)
+
+            val now = clock.currentTimeMillis()
+            val message = VisibleMessage().apply {
+                sentTimestamp = now
+                this.text = payloadText
+                proStatusManager.addProFeatures(this)
+                applyExpiryMode(threadRecipient)
+            }
+
+            val threadId = threadDatabase.getOrCreateThreadIdFor(address)
+            val insertedId = smsDatabase.insertMessageOutbox(
+                threadId,
+                OutgoingTextMessage(
+                    message,
+                    address,
+                    threadRecipient.expiryMode.expiryMillis,
+                    0L,
+                ),
+                false,
+                now,
+            )
+            message.id = MessageId(insertedId, false)
+
+            messageSender.send(message, address)
+            storage.updateConversationLastSeenIfNeeded(address, now)
+            openedDirectAddresses.update { it - address }
+        }
     }
 
     private fun appendDummyMessage(
@@ -838,6 +959,38 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun toggleJamJoined(conversationId: String, messageId: String) {
+        val address = tryParseConversable(conversationId)
+        if (address != null && loginStateRepository.peekLoginState() != null) {
+            val invite = withContext(Dispatchers.Default) {
+                val target = readSessionMessages(address, conversationId)
+                    .firstOrNull { it.id == messageId }
+                    ?.type as? MessageType.JamInvite
+                if (target != null) {
+                    val peerName = runCatching {
+                        recipientRepository.getRecipientSync(address).displayName()
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: target.hostName
+                    target to peerName
+                } else {
+                    null
+                }
+            }
+            if (invite != null) {
+                val (jamInvite, peerName) = invite
+                val current = SessionJamBridge.state.value
+                if (current.active && current.jamId == jamInvite.jamId) {
+                    SessionJamBridge.endJam()
+                } else {
+                    SessionJamBridge.joinJam(
+                        conversationId = conversationId,
+                        jamId = jamInvite.jamId,
+                        title = jamInvite.title,
+                        peerName = peerName,
+                    )
+                }
+                return
+            }
+        }
+
         dummyMessages.update { map ->
             val updated = map[conversationId]?.map { msg ->
                 if (msg.id == messageId && msg.type is MessageType.JamInvite) {
@@ -921,6 +1074,7 @@ class SessionChatRepository @Inject constructor(
     private fun formatLastMessagePreview(lastMessage: MessageRecord?): String {
         if (lastMessage == null) return ""
         if (lastMessage.isDeleted) return context.getString(R.string.deleteMessageDeletedLocally)
+        ListenTogetherPayload.formatFriendlyMessagePreview(lastMessage.body)?.let { return it }
         if (lastMessage.body.isNotBlank()) return lastMessage.body
         if (lastMessage.isOpenGroupInvitation) return "Community invitation"
         if (lastMessage.isMms) return "Attachment"

@@ -98,6 +98,7 @@ import com.music.bitchord.playback.audio.bluetooth.BluetoothAudioTracker
 import com.music.bitchord.playback.audio.bluetooth.BluetoothTelemetry
 import com.music.bitchord.MainActivity
 import com.music.bitchord.data.listentogether.ListenTogether
+import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.listentogether.partyUpcomingAfter
 import com.music.bitchord.R
@@ -847,6 +848,80 @@ class PlaybackService : MediaLibraryService() {
      * being backgrounded and the screen going off — see [PartySync].
      */
     private var partySync: PartySync? = null
+    @Volatile private var sessionJamRemoteLoadingId: String? = null
+
+    private val sessionJamPlayerController = object : SessionJamBridge.PlayerController {
+        override val isReady: Boolean
+            get() {
+                val p = player ?: return false
+                return p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_ENDED
+            }
+        override val isPlaying: Boolean
+            get() = player?.isPlaying == true
+        override val playWhenReady: Boolean
+            get() = player?.playWhenReady == true
+        override val currentPositionMs: Long
+            get() = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        override val playbackSpeed: Float
+            get() = player?.playbackParameters?.speed ?: 1.0f
+        override val currentMediaId: String?
+            get() = player?.currentMediaItem?.mediaId
+
+        override fun play() {
+            player?.play()
+        }
+
+        override fun pause() {
+            player?.pause()
+        }
+
+        override fun seekTo(positionMs: Long) {
+            player?.seekTo(positionMs.coerceAtLeast(0L))
+        }
+
+        override fun setPlaybackSpeed(speed: Float) {
+            player?.setPlaybackParameters(androidx.media3.common.PlaybackParameters(speed))
+        }
+
+        override fun loadTrack(
+            mediaId: String,
+            title: String?,
+            artist: String?,
+            durationMs: Long?,
+            thumbUrl: String?,
+            autoPlay: Boolean,
+        ) {
+            scope.launch(Dispatchers.Main) {
+                val exoPlayer = player ?: return@launch
+                val resolvedSong = if (title.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            withTimeoutOrNull(1_200L) {
+                                YtMusicRepository.trackLinks(mediaId).getOrNull()
+                            }
+                        }.getOrNull()
+                    }
+                } else {
+                    null
+                }
+                val durationSec = ((durationMs ?: 0L) / 1000L).takeIf { it > 0L }
+                val durationText = durationSec?.let { String.format(java.util.Locale.US, "%d:%02d", it / 60L, it % 60L) }
+                val song = resolvedSong ?: com.music.bitchord.data.model.Song(
+                    videoId = mediaId,
+                    title = title?.takeIf { it.isNotBlank() } ?: mediaId,
+                    artist = artist.orEmpty(),
+                    thumbnailUrl = thumbUrl,
+                    durationText = durationText,
+                )
+                sessionJamRemoteLoadingId = mediaId
+                SessionJamBridge.onTrackLoading()
+                exoPlayer.setMediaItems(listOf(song.toMediaItem()), 0, 0L)
+                exoPlayer.playWhenReady = autoPlay
+                exoPlayer.prepare()
+                SessionJamBridge.updatePlaybackSnapshot(song, durationMs ?: 0L, autoPlay)
+            }
+        }
+    }
 
     /** Commands exposed as the secondary buttons on the media notification. */
     private val boundedContextCommand = SessionCommand(ACTION_START_BOUNDED_CONTEXT, Bundle.EMPTY)
@@ -1034,6 +1109,8 @@ class PlaybackService : MediaLibraryService() {
 
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
+            SessionJamBridge.updatePlaybackSnapshot(song, durationMs ?: 0L, isPlaying)
+            SessionJamBridge.onPlaybackStateChanged(isPlaying)
             scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
 
             // The listening record has to be told a pause happened, not merely
@@ -1173,6 +1250,19 @@ class PlaybackService : MediaLibraryService() {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 partySync?.onLocalIntent()
             }
+            val transitionedId = mediaItem?.mediaId
+            SessionJamBridge.updatePlaybackSnapshot(
+                mediaItem?.toSong(),
+                exoPlayer.duration.takeIf { it > 0L } ?: 0L,
+                exoPlayer.isPlaying,
+            )
+            if (SessionJamBridge.isJamActive && !transitionedId.isNullOrBlank()) {
+                if (transitionedId == sessionJamRemoteLoadingId) {
+                    sessionJamRemoteLoadingId = null
+                } else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    SessionJamBridge.onUserTrack(transitionedId, exoPlayer.currentPosition.coerceAtLeast(0L))
+                }
+            }
             autoplayLoadJob?.cancel()
             autoplayLoadJob = null
             autoplaySeed = null
@@ -1205,6 +1295,14 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            if (state == Player.STATE_READY) {
+                SessionJamBridge.updatePlaybackSnapshot(
+                    exoPlayer.currentMediaItem?.toSong(),
+                    exoPlayer.duration.takeIf { it > 0L } ?: 0L,
+                    exoPlayer.isPlaying,
+                )
+                SessionJamBridge.onPlayerReady()
+            }
             if (state == Player.STATE_ENDED) {
                 SleepTimer.cancel()
                 // The queue ran dry, so no transition will ever close the last
@@ -1958,6 +2056,7 @@ class PlaybackService : MediaLibraryService() {
         // playback starts and when the queue moves on while already playing.
         lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
+        SessionJamBridge.attachPlayer(sessionJamPlayerController)
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(scope) { player }.also { it.start() }
@@ -8615,6 +8714,7 @@ class PlaybackService : MediaLibraryService() {
         closeAudioEffectSession()
         bluetoothTracker.stop()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
+        SessionJamBridge.detachPlayer(sessionJamPlayerController)
         partySync?.stop()
         partySync = null
         player?.let {
@@ -9170,6 +9270,9 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.play()
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserPlay(currentPosition.coerceAtLeast(0L))
+            }
         }
 
         override fun pause() {
@@ -9180,6 +9283,9 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.pause()
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserPause(currentPosition.coerceAtLeast(0L))
+            }
         }
 
         // Not blocked when locked: stopping is this device going quiet, which
@@ -9228,6 +9334,10 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.setPlayWhenReady(playWhenReady)
+            if (SessionJamBridge.isJamActive) {
+                val pos = currentPosition.coerceAtLeast(0L)
+                if (playWhenReady) SessionJamBridge.onUserPlay(pos) else SessionJamBridge.onUserPause(pos)
+            }
         }
 
         private fun onAutoMixInterruptingIntent() {
@@ -9246,6 +9356,9 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.seekTo(positionMs)
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserSeek(positionMs.coerceAtLeast(0L))
+            }
         }
 
         override fun seekBack() {
@@ -9256,6 +9369,9 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.seekBack()
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserSeek(currentPosition.coerceAtLeast(0L))
+            }
         }
 
         override fun seekForward() {
@@ -9266,6 +9382,9 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.seekForward()
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserSeek(currentPosition.coerceAtLeast(0L))
+            }
         }
 
         override fun seekToPrevious() {
@@ -9275,7 +9394,16 @@ class PlaybackService : MediaLibraryService() {
                 castPrevious()
                 return
             }
+            val beforeId = currentMediaItem?.mediaId
             super.seekToPrevious()
+            if (SessionJamBridge.isJamActive) {
+                val afterId = currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                    SessionJamBridge.onUserTrack(afterId, currentPosition.coerceAtLeast(0L))
+                } else {
+                    SessionJamBridge.onUserSeek(currentPosition.coerceAtLeast(0L))
+                }
+            }
         }
 
         override fun seekToDefaultPosition() {
@@ -9286,18 +9414,36 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             super.seekToDefaultPosition()
+            if (SessionJamBridge.isJamActive) {
+                SessionJamBridge.onUserSeek(0L)
+            }
         }
 
         override fun seekToDefaultPosition(mediaItemIndex: Int) {
             if (locked()) return
             onAutoMixInterruptingIntent()
+            val beforeId = currentMediaItem?.mediaId
             super.seekToDefaultPosition(mediaItemIndex)
+            if (SessionJamBridge.isJamActive) {
+                val afterId = currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                    SessionJamBridge.onUserTrack(afterId, 0L)
+                } else {
+                    SessionJamBridge.onUserSeek(0L)
+                }
+            }
         }
 
         override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.setMediaItems(mediaItems, resetPosition)
+            if (SessionJamBridge.isJamActive) {
+                val afterId = currentMediaItem?.mediaId ?: mediaItems.firstOrNull()?.mediaId
+                if (!afterId.isNullOrBlank()) {
+                    SessionJamBridge.onUserTrack(afterId, 0L)
+                }
+            }
         }
 
         override fun setMediaItems(
@@ -9308,6 +9454,12 @@ class PlaybackService : MediaLibraryService() {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            if (SessionJamBridge.isJamActive) {
+                val afterId = currentMediaItem?.mediaId ?: mediaItems.getOrNull(startIndex)?.mediaId
+                if (!afterId.isNullOrBlank()) {
+                    SessionJamBridge.onUserTrack(afterId, startPositionMs.coerceAtLeast(0L))
+                }
+            }
         }
 
         // Every other way the running order can change from outside: Play next,
@@ -9391,7 +9543,16 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             if (mediaItemIndex <= wrappedPlayer.currentMediaItemIndex) {
+                val beforeId = wrappedPlayer.currentMediaItem?.mediaId
                 wrappedPlayer.seekTo(mediaItemIndex, positionMs)
+                if (SessionJamBridge.isJamActive) {
+                    val afterId = wrappedPlayer.currentMediaItem?.mediaId
+                    if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                        SessionJamBridge.onUserTrack(afterId, positionMs.coerceAtLeast(0L))
+                    } else {
+                        SessionJamBridge.onUserSeek(positionMs.coerceAtLeast(0L))
+                    }
+                }
                 return
             }
             // A direct choice of a later queue row bypasses items between
@@ -9402,12 +9563,21 @@ class PlaybackService : MediaLibraryService() {
             // in particular, bypassed USER_QUEUE rows are re-pinned after the
             // target rather than left behind the playhead, where
             // [QueueCoordinator.consumePlayedUserQueue] would delete them.
+            val beforeJumpId = wrappedPlayer.currentMediaItem?.mediaId
             QueueCoordinator.jumpToQueueItem(
                 wrappedPlayer,
                 mediaItemIndex,
                 positionMs = positionMs,
                 play = false,
             )
+            if (SessionJamBridge.isJamActive) {
+                val afterId = wrappedPlayer.currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeJumpId) {
+                    SessionJamBridge.onUserTrack(afterId, positionMs.coerceAtLeast(0L))
+                } else {
+                    SessionJamBridge.onUserSeek(positionMs.coerceAtLeast(0L))
+                }
+            }
         }
 
         /**
@@ -9421,7 +9591,13 @@ class PlaybackService : MediaLibraryService() {
             if (index !in 0 until wrappedPlayer.currentMediaItemIndex) return false
             onUserIntent()
             crossfade.onSkipRequested()
-            return QueueCoordinator.replayFromHistory(wrappedPlayer, index)
+            val moved = QueueCoordinator.replayFromHistory(wrappedPlayer, index)
+            if (moved && SessionJamBridge.isJamActive) {
+                wrappedPlayer.currentMediaItem?.mediaId?.let {
+                    SessionJamBridge.onUserTrack(it, 0L)
+                }
+            }
+            return moved
         }
 
         override fun seekToPreviousMediaItem() {
@@ -9432,21 +9608,44 @@ class PlaybackService : MediaLibraryService() {
                 castPrevious()
                 return
             }
+            val beforeId = wrappedPlayer.currentMediaItem?.mediaId
             wrappedPlayer.seekToPrevious()
+            if (SessionJamBridge.isJamActive) {
+                val afterId = wrappedPlayer.currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                    SessionJamBridge.onUserTrack(afterId, wrappedPlayer.currentPosition.coerceAtLeast(0L))
+                } else {
+                    SessionJamBridge.onUserSeek(wrappedPlayer.currentPosition.coerceAtLeast(0L))
+                }
+            }
         }
 
         override fun seekToNextMediaItem() {
             if (locked()) return
             onUserIntent()
             crossfade.onSkipRequested()
+            val beforeId = wrappedPlayer.currentMediaItem?.mediaId
             wrappedPlayer.seekToNextMediaItem()
+            if (SessionJamBridge.isJamActive) {
+                val afterId = wrappedPlayer.currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                    SessionJamBridge.onUserTrack(afterId, 0L)
+                }
+            }
         }
 
         override fun seekToNext() {
             if (locked()) return
             onUserIntent()
             crossfade.onSkipRequested()
+            val beforeId = wrappedPlayer.currentMediaItem?.mediaId
             wrappedPlayer.seekToNext()
+            if (SessionJamBridge.isJamActive) {
+                val afterId = wrappedPlayer.currentMediaItem?.mediaId
+                if (!afterId.isNullOrBlank() && afterId != beforeId) {
+                    SessionJamBridge.onUserTrack(afterId, 0L)
+                }
+            }
         }
     }
 

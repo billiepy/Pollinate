@@ -173,9 +173,23 @@ class ChatsViewModel(
         }
     }
 
-    fun sendSongCard(conversationId: String, title: String, artist: String) {
+    fun sendSongCard(
+        conversationId: String,
+        title: String,
+        artist: String,
+        mediaId: String? = null,
+        durationMs: Long = 0L,
+        thumbUrl: String? = null,
+    ) {
         viewModelScope.launch {
-            repository.sendSongCard(conversationId, title, artist)
+            repository.sendSongCard(
+                conversationId = conversationId,
+                title = title,
+                artist = artist,
+                mediaId = mediaId,
+                durationMs = durationMs,
+                thumbUrl = thumbUrl,
+            )
         }
     }
 

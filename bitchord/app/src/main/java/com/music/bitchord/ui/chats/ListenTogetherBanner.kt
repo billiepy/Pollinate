@@ -25,8 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.music.bitchord.data.chat.DummyChatStore
-import com.music.bitchord.data.listentogether.ListenTogether
+import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.optimizedHazeEffect
 import com.music.bitchord.ui.icons.SfIcons
@@ -36,24 +35,16 @@ import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 
 /**
- * Resolves the active Listen Together peer name from either a real party or
- * the dummy active jam session in [DummyChatStore].
+ * Resolves the active Session Listen Together peer name from [SessionJamBridge].
  */
 @Composable
 fun rememberListeningWithPeer(): String? {
-    val party by ListenTogether.state.collectAsStateWithLifecycle()
-    val dummyPeer by DummyChatStore.activeJamPeer.collectAsStateWithLifecycle()
-    if (party.inParty) {
-        val other = party.members.firstOrNull { it.memberId != party.you?.memberId }?.displayName
-            ?: party.members.firstOrNull()?.displayName
-        if (!other.isNullOrBlank()) return other
-    }
-    return dummyPeer
+    val jam by SessionJamBridge.state.collectAsStateWithLifecycle()
+    return if (jam.active) jam.peerName?.takeIf { it.isNotBlank() } else null
 }
 
 /**
- * Compact opaque-glass banner on the Now Playing screen: "Listening with <name>" with peer avatar.
- * Reuses MiniPlayer's frosted surface style (`HazeMaterials.thin(surface)` / solid `surface`).
+ * Compact opaque-glass banner on the Now Playing screen: "Listening with <name>" with an End jam button.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
@@ -71,7 +62,7 @@ fun NowPlayingListeningWithBanner(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(26.dp)
+            .height(28.dp)
             .clip(CircleShape)
             .then(
                 if (reduceDynamicBlur || hazeState == null) {
@@ -86,8 +77,7 @@ fun NowPlayingListeningWithBanner(
                 },
             )
             .border(0.5.dp, borderColor, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(start = 4.dp, end = 10.dp),
+            .padding(start = 4.dp, end = 4.dp),
     ) {
         Avatar(seed = peerName, size = 18.dp)
         Spacer(Modifier.width(6.dp))
@@ -105,6 +95,19 @@ fun NowPlayingListeningWithBanner(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "End jam",
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(AccentRed)
+                .clickable { SessionJamBridge.endJam() }
+                .padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

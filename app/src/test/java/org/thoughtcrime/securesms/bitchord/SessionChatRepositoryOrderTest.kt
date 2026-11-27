@@ -165,7 +165,7 @@ class SessionChatRepositoryOrderTest {
 
         val convoId = "dummy-direct:test"
         snodeNow = 2_000_000_002_000L
-        repo.sendSongCard(convoId, "Song B", "Artist B")
+        repo.sendSongCard(convoId, "Song B", "Artist B", durationMs = 222_000L)
         snodeNow = 2_000_000_001_000L
         repo.sendJamInvite(convoId, "Jam A")
         snodeNow = 2_000_000_002_000L
@@ -176,7 +176,7 @@ class SessionChatRepositoryOrderTest {
         assertEquals(2_000_000_001_000L, messages[0].timestampMs)
         assertEquals(MessageType.JamInvite("Jam A", "You"), messages[0].type)
         assertEquals(2_000_000_002_000L, messages[1].timestampMs)
-        assertEquals(MessageType.SongCard("Song B", "Artist B"), messages[1].type)
+        assertEquals(MessageType.SongCard("Song B", "Artist B", "3:42", durationMs = 222_000L), messages[1].type)
         assertEquals(2_000_000_002_000L, messages[2].timestampMs)
         assertEquals(MessageType.Text("Same-ms text"), messages[2].type)
         assertEquals(DeliveryStatus.SENT, messages[2].deliveryStatus)

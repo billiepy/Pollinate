@@ -30,6 +30,7 @@ class ListenTogetherSyncEngine(
     private val onControllerTestEnd: ((controllerSentCounts: Map<String, Int>, diagnostics: SyncDiagnosticsSnapshot) -> Unit)? = null,
     private val onTestReportReceived: (ListenTogetherPayload.TestReport) -> Unit = {},
     private val getReceiverDeviceInfo: () -> Triple<String?, Boolean?, Boolean?> = { Triple(null, null, null) },
+    private val onRemoteTrackChanged: (trackId: String) -> Unit = {},
 ) {
     interface PlayerAdapter {
         val isReady: Boolean
@@ -101,6 +102,8 @@ class ListenTogetherSyncEngine(
         private set
 
     private val sendSeq = AtomicLong(0L)
+    private fun nextSeq(clockNow: Long = clockNowMs()): Long =
+        sendSeq.updateAndGet { prev -> maxOf(prev + 1L, clockNow) }
     private val pingSeq = AtomicLong(0L)
     private val sendLock = Any()
     private var pendingEvent: PendingEvent? = null
@@ -277,6 +280,26 @@ class ListenTogetherSyncEngine(
     }
 
     fun currentLatestState(): SyncState? = synchronized(stateLock) { latestState }
+
+    fun resetSyncState() {
+        stopHeartbeat()
+        cancelDriftMonitor()
+        isHeartbeatOwner = false
+        synchronized(sendLock) {
+            pendingEvent = null
+            pendingSendJob?.cancel()
+            pendingSendJob = null
+            activeSendJob?.cancel()
+            activeSendJob = null
+            lastSentLocalState = null
+        }
+        synchronized(stateLock) {
+            latestState = null
+            lastSeqBySender.clear()
+            lastSentAtBySender.clear()
+            unappliedRemoteEvent = null
+        }
+    }
 
     fun attachPlayer(player: PlayerAdapter?) {
         this.player = player
@@ -472,8 +495,8 @@ class ListenTogetherSyncEngine(
     ) {
         if (!canSend()) return
 
-        val seq = sendSeq.incrementAndGet()
         val sentAt = clockNowMs()
+        val seq = nextSeq(sentAt)
         val localId = getSenderId()
         synchronized(stateLock) {
             latestState = SyncState(sentAtMs = sentAt, seq = seq, senderId = localId)
@@ -535,7 +558,7 @@ class ListenTogetherSyncEngine(
                         }
                     }
 
-                    val retrySeq = sendSeq.incrementAndGet()
+                    val retrySeq = nextSeq(freshNow)
                     synchronized(stateLock) {
                         val cur = latestState
                         if (cur != null && cur.senderId != localId) return@launch
@@ -575,7 +598,7 @@ class ListenTogetherSyncEngine(
         scope.launch(ioDispatcher) {
             if (!canSend()) return@launch
             val counts = synchronized(diagLock) { sentCounts.toMap() }
-            val seq = sendSeq.incrementAndGet()
+            val seq = nextSeq(clockNowMs())
             val sentAt = clockNowMs()
             val payload = ListenTogetherPayload.testEnd(seq = seq, sentAtMs = sentAt, sentCounts = counts)
             try {
@@ -611,7 +634,7 @@ class ListenTogetherSyncEngine(
                 jamServiceRunning = jamRunning,
                 batteryOptIgnored = batteryOptIgnored,
             )
-            val seq = sendSeq.incrementAndGet()
+            val seq = nextSeq(clockNowMs())
             val sentAt = clockNowMs()
             val payload = ListenTogetherPayload.testReport(seq = seq, sentAtMs = sentAt, report = report)
             try {
@@ -627,7 +650,7 @@ class ListenTogetherSyncEngine(
                 delay(RETRY_DELAY_MS)
                 if (!isActive) return@launch
                 resyncClock()
-                val retrySeq = sendSeq.incrementAndGet()
+                val retrySeq = nextSeq(clockNowMs())
                 val retryPayload = ListenTogetherPayload.testReport(
                     seq = retrySeq,
                     sentAtMs = clockNowMs(),
@@ -784,6 +807,26 @@ class ListenTogetherSyncEngine(
             pendingSendJob = null
             activeSendJob?.cancel()
             activeSendJob = null
+        }
+
+        val localTrackId = getTrackId()
+        val trackChanged = payload.trackId.isNotBlank() &&
+            payload.trackId != "unknown" &&
+            payload.trackId != localTrackId
+        if (trackChanged) {
+            isPlayerReady = false
+            synchronized(stateLock) {
+                unappliedRemoteEvent = PendingRemoteEvent(
+                    payload = payload,
+                    sender = sender,
+                    latencyMs = latencyMs,
+                    timeStr = timeStr,
+                    metaSuffix = metaSuffix,
+                )
+            }
+            onRemoteTrackChanged(payload.trackId)
+            onLog("${timePrefix(timeStr)}Recv: ${payload.type} | seq=${payload.seq} | track=${payload.trackId} -> loading track (saved)$metaSuffix")
+            return
         }
 
         val p = player

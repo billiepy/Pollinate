@@ -140,13 +140,17 @@ sealed interface MessageType {
         val title: String,
         val artist: String,
         val duration: String = "3:42",
+        val mediaId: String? = null,
+        val durationMs: Long = 0L,
+        val thumbUrl: String? = null,
     ) : MessageType
 
     data class JamInvite(
         val title: String,
         val hostName: String,
-        val listenerCount: Int = 3,
+        val listenerCount: Int = 1,
         val inviteCode: String = "SYN-842",
+        val jamId: String = inviteCode,
         val isJoined: Boolean = false,
     ) : MessageType
 
@@ -199,7 +203,14 @@ interface ChatRepository {
     }
     suspend fun clearAllData() {}
     suspend fun sendTextMessage(conversationId: String, text: String, replyTo: MessageReply? = null)
-    suspend fun sendSongCard(conversationId: String, title: String, artist: String)
+    suspend fun sendSongCard(
+        conversationId: String,
+        title: String,
+        artist: String,
+        mediaId: String? = null,
+        durationMs: Long = 0L,
+        thumbUrl: String? = null,
+    )
     suspend fun sendJamInvite(conversationId: String, title: String)
     suspend fun markAsRead(conversationId: String)
     suspend fun toggleRead(conversationId: String)
@@ -233,7 +244,7 @@ object DummyChatStore {
     val messagesFlow = MutableStateFlow(seedMessages())
     private val _chatSettings = MutableStateFlow(ChatSettingsState())
     val chatSettings: StateFlow<ChatSettingsState> = _chatSettings.asStateFlow()
-    val activeJamPeer = MutableStateFlow<String?>("Maya Lin")
+    val activeJamPeer = MutableStateFlow<String?>(null)
     var nextIdCounter = 100
 
     fun updateSettings(transform: (ChatSettingsState) -> ChatSettingsState) {
@@ -684,10 +695,23 @@ class FakeChatRepository : ChatRepository {
         )
     }
 
-    override suspend fun sendSongCard(conversationId: String, title: String, artist: String) {
+    override suspend fun sendSongCard(
+        conversationId: String,
+        title: String,
+        artist: String,
+        mediaId: String?,
+        durationMs: Long,
+        thumbUrl: String?,
+    ) {
         appendMessage(
             conversationId = conversationId,
-            type = MessageType.SongCard(title = title, artist = artist),
+            type = MessageType.SongCard(
+                title = title,
+                artist = artist,
+                mediaId = mediaId,
+                durationMs = durationMs,
+                thumbUrl = thumbUrl,
+            ),
             summaryText = "Shared a song: $title",
         )
     }

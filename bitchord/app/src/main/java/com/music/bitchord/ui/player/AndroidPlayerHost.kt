@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.listentogether.ListenTogether
+import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.Song
@@ -102,7 +103,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats
         override val showBestPart get() = AppSettings.showBestPart
-        override val showListenTogetherButton get() = AppSettings.showListenTogetherButton
+        override val showListenTogetherButton = MutableStateFlow(false)
         override val smartAnalysis get() = AppSettings.smartAnalysis
         override val automixDetail get() = AppSettings.automixDetail
         override val smartFadeEnabled get() = AppSettings.smartFadeEnabled
@@ -291,21 +292,15 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         onDismiss = onDismiss,
     )
 
-    override val listeningWithPeer: StateFlow<String?> = combine(
-        ListenTogether.state,
-        com.music.bitchord.data.chat.DummyChatStore.activeJamPeer,
-    ) { party, dummyPeer ->
-        if (party.inParty) {
-            party.members.firstOrNull { it.memberId != party.you?.memberId }?.displayName
-                ?: party.members.firstOrNull()?.displayName
-        } else {
-            null
-        }?.takeIf { it.isNotBlank() } ?: dummyPeer
-    }.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        com.music.bitchord.data.chat.DummyChatStore.activeJamPeer.value,
-    )
+    override val listeningWithPeer: StateFlow<String?> = SessionJamBridge.state
+        .map { jam ->
+            if (jam.active) jam.peerName?.takeIf { it.isNotBlank() } else null
+        }
+        .stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            null,
+        )
 
     @Composable
     override fun ListeningWithBanner(

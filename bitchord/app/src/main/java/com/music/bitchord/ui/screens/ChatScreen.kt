@@ -89,6 +89,7 @@ import com.music.bitchord.data.chat.DeliveryStatus
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageReply
 import com.music.bitchord.data.chat.MessageType
+import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.ui.chats.Avatar
 import com.music.bitchord.ui.chats.CHAT_CONTROL_SIZE
 import com.music.bitchord.ui.chats.ChatCircleGlassButton
@@ -162,6 +163,7 @@ fun ChatScreen(
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showJamSheet by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    val playbackSnapshot by SessionJamBridge.playbackSnapshot.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val chatHaze = remember { HazeState() }
@@ -343,7 +345,11 @@ fun ChatScreen(
                             null -> "Delivered"
                         }
                     } else null,
-                    isSongPlaying = playingMessageId == msg.id,
+                    isSongPlaying = (msg.type as? MessageType.SongCard)?.let { card ->
+                        !card.mediaId.isNullOrBlank() &&
+                            playbackSnapshot.mediaId == card.mediaId &&
+                            playbackSnapshot.isPlaying
+                    } ?: (playingMessageId == msg.id),
                     onLongPress = {
                         haptics.play(Haptic.Select)
                         showAttachMenu = false
@@ -355,7 +361,18 @@ fun ChatScreen(
                     },
                     onToggleSongPlay = {
                         haptics.play(Haptic.Tap)
-                        playingMessageId = if (playingMessageId == msg.id) null else msg.id
+                        val card = msg.type as? MessageType.SongCard
+                        if (card != null && !card.mediaId.isNullOrBlank()) {
+                            SessionJamBridge.playSongCard(
+                                mediaId = card.mediaId,
+                                title = card.title,
+                                artist = card.artist,
+                                durationMs = card.durationMs,
+                                thumbUrl = card.thumbUrl,
+                            )
+                        } else {
+                            playingMessageId = if (playingMessageId == msg.id) null else msg.id
+                        }
                     },
                     onToggleJamJoin = {
                         haptics.play(Haptic.Select)
@@ -443,7 +460,20 @@ fun ChatScreen(
                 },
                 onAttachSong = {
                     haptics.play(Haptic.Select)
-                    viewModel.sendSongCard(conversationId, "After Hours", "The Weeknd")
+                    val activeMediaId = playbackSnapshot.mediaId
+                    val activeTitle = playbackSnapshot.title
+                    if (!activeMediaId.isNullOrBlank() && !activeTitle.isNullOrBlank()) {
+                        viewModel.sendSongCard(
+                            conversationId = conversationId,
+                            title = activeTitle,
+                            artist = playbackSnapshot.artist.orEmpty(),
+                            mediaId = activeMediaId,
+                            durationMs = playbackSnapshot.durationMs,
+                            thumbUrl = playbackSnapshot.thumbUrl,
+                        )
+                    } else {
+                        statusNotice = "Play a song in BitChord to share it"
+                    }
                     showAttachMenu = false
                 },
                 onAttachJam = {

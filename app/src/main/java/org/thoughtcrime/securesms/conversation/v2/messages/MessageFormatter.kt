@@ -183,6 +183,9 @@ class MessageFormatter @Inject constructor(
         message: MessageRecord,
         threadRecipient: Recipient
     ): CharSequence {
+        org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
+            .formatFriendlyMessagePreview(message.body)
+            ?.let { return it }
         return when {
             message.isOpenGroupInvitation -> context.getString(R.string.communityInvitation)
             // Generic, like any notification that can't show the content
@@ -223,7 +226,9 @@ class MessageFormatter @Inject constructor(
             }
 
             else -> {
-                val text = replaceMmsAttachment(context, lastMessage, thread.recipient)
+                val friendly = org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
+                    .formatFriendlyMessagePreview(lastMessage.body)
+                val text = friendly ?: replaceMmsAttachment(context, lastMessage, thread.recipient)
 
                 when {
                     // There are certain messages that we want to keep their formatting

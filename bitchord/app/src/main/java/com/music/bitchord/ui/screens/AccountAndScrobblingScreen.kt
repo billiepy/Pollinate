@@ -76,50 +76,12 @@ fun AccountAndScrobblingScreen(
     ) {
         SettingsPageTitle(stringResource(R.string.account_integrations))
 
-        // One card: who is signed in, which profile is listening, and the way
-        // out, with the explanation of profiles underneath.
-        SettingsGroup(
-            footer = if (signedIn) stringResource(R.string.account_profiles_help) else null,
-            topSpacing = 0.dp,
-        ) {
-            AccountCard(
-                signedIn = signedIn,
-                account = account,
-                onSignIn = onSignIn,
-                onClick = onSwitchChannel,
-                grouped = true,
-            )
-            if (signedIn) {
-                FullWidthDivider()
-                SettingsRow(
-                    icon = SfIcons.SwitchAccount,
-                    title = stringResource(R.string.listen_as),
-                    subtitle = channelName ?: stringResource(R.string.default_youtube_profile),
-                    onClick = onSwitchChannel,
-                )
-                // With the account because it is a claim about the account: only a
-                // signed-in Premium session is offered the higher Opus rung.
-                RowDivider()
-                SettingsRow(
-                    icon = SfIcons.AutoAwesome,
-                    title = stringResource(R.string.youtube_premium_audio),
-                    subtitle = stringResource(R.string.youtube_premium_audio_subtitle),
-                    trailing = {
-                        IosSwitch(
-                            checked = youtubePremiumAudio,
-                            onCheckedChange = AppSettings::setYoutubePremiumAudio,
-                        )
-                    },
-                    onClick = { AppSettings.setYoutubePremiumAudio(!youtubePremiumAudio) },
-                )
-                FullWidthDivider()
-                DestructiveRow(label = stringResource(R.string.sign_out), onClick = onSignOut)
-            }
-        }
-
+        // Google/YouTube Music login is hidden in the merged app (Session owns identity).
+        // Keep scrobbling and music service integrations visible.
         SettingsGroup(
             header = stringResource(R.string.spotify),
             footer = stringResource(R.string.spotify_connect_subtitle),
+            topSpacing = 0.dp,
         ) {
             SettingsRow(
                 iconPainter = painterResource(Res.drawable.spotify_logo),
