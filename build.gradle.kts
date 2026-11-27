@@ -28,6 +28,8 @@ buildscript {
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.kotlin.plugin.serialization) apply false
     alias(libs.plugins.kotlin.plugin.parcelize) apply false
     alias(libs.plugins.kotlin.plugin.compose) apply false
@@ -48,6 +50,7 @@ allprojects {
 
         google()
         mavenCentral()
+        maven("https://jitpack.io")
         if (project.hasProperty("huawei")) {
             maven {
                 url = uri("https://developer.huawei.com/repo/")

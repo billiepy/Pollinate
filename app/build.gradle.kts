@@ -24,6 +24,7 @@ val hasIncludedLibSessionUtilProject: Boolean = System.getProperty("session.libs
 
 configurations.configureEach {
     exclude(module = "commons-logging")
+    exclude(group = "com.google.protobuf", module = "protobuf-javalite")
 }
 
 val canonicalVersionCode = 457
@@ -120,7 +121,14 @@ android {
     packaging {
         resources.excludes += listOf(
             "LICENSE.txt", "LICENSE", "NOTICE", "asm-license.txt",
-            "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/proguard/androidx-annotations.pro"
+            "META-INF/LICENSE", "META-INF/NOTICE", "META-INF/proguard/androidx-annotations.pro",
+            "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            "org/bouncycastle/pqc/**",
+            "org/bouncycastle/x509/CertPathReviewerMessages*.properties",
+            "org/bouncycastle/pkix/CertPathReviewerMessages*.properties",
+        )
+        resources.pickFirsts += setOf(
+            "META-INF/LICENSE.md", "META-INF/LICENSE.txt", "META-INF/NOTICE.md"
         )
     }
 
@@ -363,6 +371,8 @@ android {
 
 dependencies {
     implementation(project(":content-descriptions"))
+    implementation(project(":bitchord:app"))
+    implementation(files("../bitchord/app/libs/onnxruntime-android-1.28.0-automix.aar"))
 
     ksp(libs.androidx.hilt.compiler)
     ksp(libs.dagger.hilt.compiler)

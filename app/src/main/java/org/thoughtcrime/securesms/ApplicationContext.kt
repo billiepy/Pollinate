@@ -131,6 +131,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         initializeSecurityProvider()
         initializeLogging()
         initializeCrashHandling()
+        com.music.bitchord.BitChordInit.onCreate(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         initializeWebRtc()

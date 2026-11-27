@@ -26,7 +26,7 @@ class CoilModule {
         keyer: RemoteFileKeyer,
         interceptor: PermanentErrorCacheInterceptor,
     ): ImageLoader {
-        return ImageLoader.Builder(context)
+        val builder = ImageLoader.Builder(context)
             .crossfade(false)
             .diskCache(null)
             .memoryCache(
@@ -53,6 +53,6 @@ class CoilModule {
                 add(BitmapFactoryDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
             }
-            .build()
+        return com.music.bitchord.BitChordInit.configureCoil(builder, context).build()
     }
 }
