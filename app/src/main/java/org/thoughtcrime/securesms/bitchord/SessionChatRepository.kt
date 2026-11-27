@@ -1,0 +1,932 @@
+package org.thoughtcrime.securesms.bitchord
+
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.lifecycle.asFlow
+import com.music.bitchord.data.chat.ChatRepository
+import com.music.bitchord.data.chat.ChatSettingsState
+import com.music.bitchord.data.chat.Conversation
+import com.music.bitchord.data.chat.DeliveryStatus
+import com.music.bitchord.data.chat.DisappearingDuration
+import com.music.bitchord.data.chat.DisappearingMode
+import com.music.bitchord.data.chat.Message
+import com.music.bitchord.data.chat.MessageReaction
+import com.music.bitchord.data.chat.MessageReply
+import com.music.bitchord.data.chat.MessageType
+import com.music.bitchord.data.chat.NotificationLevel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import network.loki.messenger.R
+import network.loki.messenger.libsession_util.PRIORITY_HIDDEN
+import network.loki.messenger.libsession_util.PRIORITY_VISIBLE
+import org.session.libsession.database.MessageDataProvider
+import org.session.libsession.messaging.messages.applyExpiryMode
+import org.session.libsession.messaging.messages.signal.OutgoingTextMessage
+import org.session.libsession.messaging.messages.visible.VisibleMessage
+import org.session.libsession.messaging.sending_receiving.MessageSender
+import org.session.libsession.network.SnodeClock
+import org.session.libsession.utilities.Address
+import org.session.libsession.utilities.isCommunity
+import org.session.libsession.utilities.isGroupOrCommunity
+import org.session.libsession.utilities.recipients.Recipient
+import org.session.libsession.utilities.recipients.RecipientData
+import org.session.libsession.utilities.recipients.displayName
+import org.session.libsession.utilities.upsertContact
+import org.session.libsession.utilities.withMutableUserConfigs
+import org.session.libsession.utilities.withUserConfigs
+import org.session.libsignal.utilities.AccountId
+import org.session.libsignal.utilities.IdPrefix
+import org.session.libsignal.utilities.Log
+import org.thoughtcrime.securesms.auth.LoginStateRepository
+import org.thoughtcrime.securesms.database.MmsDatabase
+import org.thoughtcrime.securesms.database.MmsSmsDatabase
+import org.thoughtcrime.securesms.database.MmsSmsDatabaseExt.getLatestMessageTimestamp
+import org.thoughtcrime.securesms.database.MmsSmsDatabaseExt.getUnreadCount
+import org.thoughtcrime.securesms.database.ReactionDatabase
+import org.thoughtcrime.securesms.database.RecipientRepository
+import org.thoughtcrime.securesms.database.RecipientSettingsDatabase
+import org.thoughtcrime.securesms.database.SmsDatabase
+import org.thoughtcrime.securesms.database.Storage
+import org.thoughtcrime.securesms.database.ThreadDatabase
+import org.thoughtcrime.securesms.database.deleteThread
+import org.thoughtcrime.securesms.database.getOrCreateThreadIdFor
+import org.thoughtcrime.securesms.database.getThreadId
+import org.thoughtcrime.securesms.database.getThreads
+import org.thoughtcrime.securesms.database.model.MessageId
+import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.NotifyType
+import org.thoughtcrime.securesms.database.model.ThreadRecord
+import org.thoughtcrime.securesms.dependencies.ConfigFactory
+import org.thoughtcrime.securesms.pro.ProStatusManager
+import org.thoughtcrime.securesms.repository.ConversationRepository
+import org.thoughtcrime.securesms.sskenvironment.TypingStatusRepository
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.max
+
+/**
+ * Host implementation of BitChord's [ChatRepository] backed by Session's existing databases,
+ * repositories, ConfigFactory, and [MessageSender] for real 1:1 text messaging.
+ *
+ * Non-1:1 features (media attachments, reactions, groups, communities, disappearing timers,
+ * song cards, jam invites) stay in-memory/dummy and never modify Session's engine or network layer.
+ */
+@Singleton
+class SessionChatRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val loginStateRepository: LoginStateRepository,
+    private val conversationRepository: ConversationRepository,
+    private val recipientRepository: RecipientRepository,
+    private val recipientSettingsDatabase: RecipientSettingsDatabase,
+    private val threadDatabase: ThreadDatabase,
+    private val smsDatabase: SmsDatabase,
+    private val mmsDatabase: MmsDatabase,
+    private val mmsSmsDatabase: MmsSmsDatabase,
+    private val reactionDatabase: ReactionDatabase,
+    private val storage: Storage,
+    private val configFactory: ConfigFactory,
+    private val messageDataProvider: MessageDataProvider,
+    private val messageSender: MessageSender,
+    private val clock: SnodeClock,
+    private val proStatusManager: ProStatusManager,
+    private val typingStatusRepository: TypingStatusRepository,
+) : ChatRepository {
+
+    private val localSettings = MutableStateFlow(ChatSettingsState())
+    private val openedDirectAddresses = MutableStateFlow<Set<Address.Standard>>(emptySet())
+    private val dummyConversations = MutableStateFlow<Map<String, Conversation>>(emptyMap())
+    private val dummyMessages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
+    private val dummyReactions = MutableStateFlow<Map<String, MessageReaction>>(emptyMap())
+    private val dummySavedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val dummyDisappearing = MutableStateFlow<Map<String, Pair<DisappearingMode, DisappearingDuration>>>(emptyMap())
+
+    private val typingThreadsFlow: Flow<Set<Long>> = typingStatusRepository
+        .typingThreads
+        .asFlow()
+        .onStart { emit(emptySet()) }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeConversations(): Flow<List<Conversation>> {
+        val sessionListFlow = loginStateRepository.flowWithLoggedInState {
+            conversationRepository.observeConversationList()
+        }.catch { e ->
+            Log.w(TAG, "Error observing Session conversations", e)
+            emit(emptyList())
+        }
+
+        val extrasFlow = combine(
+            openedDirectAddresses,
+            dummyConversations,
+            dummyDisappearing,
+        ) { opened, dummies, disappearing ->
+            Triple(opened, dummies, disappearing)
+        }
+
+        return combine(
+            sessionListFlow,
+            typingThreadsFlow,
+            extrasFlow,
+        ) { threads, typingThreadIds, extras ->
+            val (openedAddresses, dummies, disappearingOverrides) = extras
+            buildConversationList(
+                threads = threads,
+                typingThreadIds = typingThreadIds,
+                openedAddresses = openedAddresses,
+                dummies = dummies,
+                disappearingOverrides = disappearingOverrides,
+            )
+        }.flowOn(Dispatchers.Default)
+    }
+
+    private fun buildConversationList(
+        threads: List<ThreadRecord>,
+        typingThreadIds: Set<Long>,
+        openedAddresses: Set<Address.Standard>,
+        dummies: Map<String, Conversation>,
+        disappearingOverrides: Map<String, Pair<DisappearingMode, DisappearingDuration>>,
+    ): List<Conversation> {
+        if (loginStateRepository.peekLoginState() == null) {
+            return dummies.values.toList()
+        }
+
+        val mapped = ArrayList<Pair<Long, Conversation>>(threads.size + dummies.size + openedAddresses.size)
+        val seenIds = HashSet<String>(threads.size + 8)
+
+        for (thread in threads) {
+            val recipient = thread.recipient
+            if (recipient.priority == PRIORITY_HIDDEN && !recipient.blocked) continue
+
+            val id = recipient.address.address
+            seenIds.add(id)
+            val conv = mapThreadRecordToConversation(
+                thread = thread,
+                isTyping = thread.threadId in typingThreadIds,
+                disappearing = disappearingOverrides[id],
+            )
+            mapped.add(thread.date to conv)
+        }
+
+        // Include blocked contacts even if Session filtered unapproved blocked requests from observeConversationList.
+        runCatching {
+            configFactory.withUserConfigs { configs ->
+                configs.contacts.all()
+                    .asSequence()
+                    .filter { it.blocked }
+                    .forEach { contact ->
+                        val accountId = AccountId.fromStringOrNull(contact.id) ?: return@forEach
+                        val addr = Address.Standard(accountId)
+                        if (seenIds.add(addr.address)) {
+                            val recipient = recipientRepository.getRecipientSync(addr)
+                            mapped.add(
+                                0L to Conversation(
+                                    id = addr.address,
+                                    name = recipient.displayName(),
+                                    avatarSeed = addr.address,
+                                    accountId = addr.address,
+                                    lastMessage = "",
+                                    timestamp = "",
+                                    unreadCount = 0,
+                                    isPinned = recipient.isPinned,
+                                    isMuted = recipient.isMuted() || recipient.notifyType == NotifyType.NONE,
+                                    isBlocked = true,
+                                )
+                            )
+                        }
+                    }
+            }
+        }
+
+        // Include newly opened direct chats started by Account ID before the first message is saved.
+        for (addr in openedAddresses) {
+            if (seenIds.add(addr.address)) {
+                val recipient = runCatching { recipientRepository.getRecipientSync(addr) }.getOrNull()
+                val name = recipient?.let {
+                    if (it.isLocalNumber) context.getString(R.string.noteToSelf) else it.displayName()
+                } ?: addr.accountId.hexString.take(12)
+                mapped.add(
+                    System.currentTimeMillis() to Conversation(
+                        id = addr.address,
+                        name = name,
+                        avatarSeed = addr.address,
+                        accountId = addr.address,
+                        lastMessage = "",
+                        timestamp = "",
+                        unreadCount = 0,
+                        isMessageRequest = false,
+                        isBlocked = recipient?.blocked == true,
+                    )
+                )
+            }
+        }
+
+        val sortedSession = mapped.sortedWith(
+            compareByDescending<Pair<Long, Conversation>> { it.second.isPinned }
+                .thenByDescending { it.first }
+        ).map { it.second }
+
+        val remainingDummies = dummies.values.filter { it.id !in seenIds }
+        return sortedSession + remainingDummies
+    }
+
+    private fun mapThreadRecordToConversation(
+        thread: ThreadRecord,
+        isTyping: Boolean,
+        disappearing: Pair<DisappearingMode, DisappearingDuration>?,
+    ): Conversation {
+        val recipient = thread.recipient
+        val address = recipient.address
+        val isSelf = recipient.isLocalNumber
+        val name = if (isSelf) {
+            context.getString(R.string.noteToSelf)
+        } else {
+            recipient.displayName()
+        }
+        val isBlocked = recipient.blocked
+        val isCommunity = address.isCommunity
+        val isGroup = address.isGroupOrCommunity && !isCommunity
+        val isMessageRequest = !isSelf && !recipient.approved && !isBlocked
+        val unread = if (thread.unreadCount > 0) {
+            thread.unreadCount
+        } else if (thread.isUnread) {
+            1
+        } else {
+            0
+        }
+        val isMuted = recipient.isMuted() || recipient.notifyType == NotifyType.NONE
+        val notificationLevel = when {
+            isMuted -> NotificationLevel.MUTED
+            recipient.notifyType == NotifyType.MENTIONS -> NotificationLevel.MENTIONS_ONLY
+            else -> NotificationLevel.ALL
+        }
+
+        return Conversation(
+            id = address.address,
+            name = name,
+            avatarSeed = address.address,
+            accountId = (address as? Address.WithAccountId)?.accountId?.hexString ?: address.address,
+            lastMessage = formatLastMessagePreview(thread.lastMessage),
+            timestamp = formatConversationTimestamp(thread.date),
+            unreadCount = unread,
+            isPinned = thread.isPinned,
+            isTyping = isTyping,
+            isMuted = isMuted,
+            isGroup = isGroup,
+            isCommunity = isCommunity,
+            communityUrl = (address as? Address.Community)?.let { "${it.serverUrl}/${it.room}" },
+            isMessageRequest = isMessageRequest,
+            isBlocked = isBlocked,
+            disappearingMode = disappearing?.first ?: DisappearingMode.OFF,
+            disappearingDuration = disappearing?.second ?: DisappearingDuration.H1,
+            notificationLevel = notificationLevel,
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeMessages(conversationId: String): Flow<List<Message>> {
+        val conversable = tryParseConversable(conversationId)
+            ?: return dummyMessages.map { it[conversationId].orEmpty() }
+
+        val dbChangeTrigger = loginStateRepository.flowWithLoggedInState {
+            merge(
+                threadDatabase.changeNotification.map { },
+                smsDatabase.changeNotification.map { },
+                mmsDatabase.changeNotification.map { },
+                recipientSettingsDatabase.changeNotification.map { },
+            ).onStart { emit(Unit) }
+        }.catch { e ->
+            Log.w(TAG, "Error observing thread messages for $conversationId", e)
+            emit(Unit)
+        }
+
+        return combine(
+            dbChangeTrigger,
+            dummyMessages,
+            dummyReactions,
+            dummySavedIds,
+        ) { _, dummiesByConvo, reactions, savedIds ->
+            val realMessages = readSessionMessages(conversable, conversationId)
+            val appendedDummies = dummiesByConvo[conversationId].orEmpty()
+            (realMessages + appendedDummies).map { msg ->
+                msg.copy(
+                    reaction = reactions[msg.id] ?: msg.reaction,
+                    isSaved = msg.id in savedIds || msg.isSaved,
+                )
+            }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    private fun readSessionMessages(
+        address: Address.Conversable,
+        conversationId: String,
+    ): List<Message> {
+        if (loginStateRepository.peekLoginState() == null) return emptyList()
+        val threadId = threadDatabase.getThreadId(address) ?: return emptyList()
+        val myName = context.getString(R.string.you)
+
+        val result = ArrayList<Message>()
+        var lastDayKey = -1
+        var lastHeaderTimestamp = 0L
+
+        mmsSmsDatabase.getConversation(threadId, false).use { cursor ->
+            val reader = mmsSmsDatabase.readerFor(cursor)
+            var record = reader.next
+            while (record != null) {
+                if (!record.isDeleted &&
+                    !record.isControlMessage &&
+                    !record.isUnsupportedMessage &&
+                    record.body.isNotBlank()
+                ) {
+                    val sentTs = record.dateSent
+                    val dayKey = calendarDayKey(sentTs)
+                    val dayChanged = dayKey != lastDayKey
+                    val timeGap = lastHeaderTimestamp == 0L || (sentTs - lastHeaderTimestamp) > MESSAGE_HEADER_GAP_MS
+
+                    val dayLabel = if (dayChanged) formatDayLabel(sentTs) else null
+                    val timestampLabel = if (dayChanged || timeGap) formatTimeLabel(sentTs) else null
+
+                    if (dayChanged) lastDayKey = dayKey
+                    if (dayChanged || timeGap) lastHeaderTimestamp = sentTs
+
+                    val senderName = if (record.isOutgoing) {
+                        myName
+                    } else {
+                        record.individualRecipient.displayName()
+                    }
+                    val status = if (record.isOutgoing) {
+                        when {
+                            record.isRead -> DeliveryStatus.READ
+                            record.isDelivered -> DeliveryStatus.DELIVERED
+                            record.isSent -> DeliveryStatus.SENT
+                            else -> null
+                        }
+                    } else {
+                        null
+                    }
+                    val msgId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
+
+                    result.add(
+                        Message(
+                            id = msgId,
+                            conversationId = conversationId,
+                            senderName = senderName,
+                            isFromMe = record.isOutgoing,
+                            type = MessageType.Text(record.body),
+                            dayLabel = dayLabel,
+                            timestampLabel = timestampLabel,
+                            deliveryStatus = status,
+                        )
+                    )
+                }
+                record = reader.next
+            }
+        }
+        return result
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeSettings(): Flow<ChatSettingsState> {
+        val sessionSelfFlow = loginStateRepository.flowWithLoggedInState {
+            combine(
+                loginStateRepository.loggedInState,
+                recipientRepository.observeSelf().onStart {
+                    runCatching { recipientRepository.getSelf() }.getOrNull()?.let { emit(it) }
+                },
+            ) { loggedIn, self ->
+                loggedIn?.accountId?.hexString to extractSelfDisplayName(self)
+            }
+        }.catch { e ->
+            Log.w(TAG, "Error observing self profile", e)
+            emit(null to null)
+        }
+
+        return combine(localSettings, sessionSelfFlow) { base, (accountId, selfName) ->
+            base.copy(
+                displayName = selfName ?: base.displayName,
+                myAccountId = accountId ?: base.myAccountId,
+            )
+        }
+    }
+
+    private fun extractSelfDisplayName(self: Recipient?): String? {
+        if (self == null) return null
+        val raw = (self.data as? RecipientData.Self)?.name
+        return raw?.takeIf { it.isNotBlank() } ?: self.displayName().takeIf { it.isNotBlank() }
+    }
+
+    override suspend fun updateSettings(transform: (ChatSettingsState) -> ChatSettingsState) {
+        localSettings.update(transform)
+    }
+
+    override suspend fun clearAllData() {
+        // Intentional no-op on Session identity/keys; only reset volatile dummy state.
+        dummyConversations.value = emptyMap()
+        dummyMessages.value = emptyMap()
+        dummyReactions.value = emptyMap()
+        dummySavedIds.value = emptySet()
+        dummyDisappearing.value = emptyMap()
+    }
+
+    override suspend fun sendTextMessage(conversationId: String, text: String, replyTo: MessageReply?) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+
+        val address = tryParseStandardAddress(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            appendDummyMessage(
+                conversationId = conversationId,
+                type = MessageType.Text(trimmed),
+                replyTo = replyTo,
+            )
+            return
+        }
+
+        withContext(Dispatchers.Default) {
+            val threadRecipient = recipientRepository.getRecipientSync(address)
+            beforeSendApproveIfNeeded(address, threadRecipient)
+
+            val now = clock.currentTimeMillis()
+            val message = VisibleMessage().apply {
+                sentTimestamp = now
+                this.text = trimmed
+                proStatusManager.addProFeatures(this)
+                applyExpiryMode(threadRecipient)
+            }
+
+            val threadId = threadDatabase.getOrCreateThreadIdFor(address)
+            val insertedId = smsDatabase.insertMessageOutbox(
+                threadId,
+                OutgoingTextMessage(
+                    message,
+                    address,
+                    threadRecipient.expiryMode.expiryMillis,
+                    0L,
+                ),
+                false,
+                now,
+            )
+            message.id = MessageId(insertedId, false)
+
+            messageSender.send(message, address)
+            storage.updateConversationLastSeenIfNeeded(address, now)
+            openedDirectAddresses.update { it - address }
+        }
+    }
+
+    private fun beforeSendApproveIfNeeded(address: Address.Standard, recipient: Recipient) {
+        if (recipient.isSelf) return
+        val existingContact = configFactory.withUserConfigs { it.contacts.get(address.accountId.hexString) }
+        if (existingContact?.approved == true && existingContact.priority != PRIORITY_HIDDEN) return
+
+        configFactory.withMutableUserConfigs { configs ->
+            configs.contacts.upsertContact(address) {
+                if (existingContact?.approved != true) {
+                    approved = true
+                    if (name.isBlank()) {
+                        name = recipient.displayName(attachesBlindedId = false)
+                    }
+                    priority = PRIORITY_VISIBLE
+                    if (createdEpochSeconds <= 0L) {
+                        createdEpochSeconds = System.currentTimeMillis() / 1000L
+                    }
+                }
+                if (priority == PRIORITY_HIDDEN) {
+                    priority = PRIORITY_VISIBLE
+                }
+            }
+        }
+    }
+
+    override suspend fun sendSongCard(conversationId: String, title: String, artist: String) {
+        appendDummyMessage(
+            conversationId = conversationId,
+            type = MessageType.SongCard(title = title, artist = artist),
+            replyTo = null,
+        )
+    }
+
+    override suspend fun sendJamInvite(conversationId: String, title: String) {
+        val selfName = localSettings.value.displayName ?: context.getString(R.string.you)
+        appendDummyMessage(
+            conversationId = conversationId,
+            type = MessageType.JamInvite(title = title, hostName = selfName),
+            replyTo = null,
+        )
+    }
+
+    private fun appendDummyMessage(
+        conversationId: String,
+        type: MessageType,
+        replyTo: MessageReply?,
+    ) {
+        val now = System.currentTimeMillis()
+        val msg = Message(
+            id = "dummy:${now}:${System.nanoTime()}",
+            conversationId = conversationId,
+            senderName = context.getString(R.string.you),
+            isFromMe = true,
+            type = type,
+            timestampLabel = formatTimeLabel(now),
+            replyTo = replyTo,
+            deliveryStatus = DeliveryStatus.SENT,
+        )
+        dummyMessages.update { current ->
+            current + (conversationId to (current[conversationId].orEmpty() + msg))
+        }
+    }
+
+    override suspend fun markAsRead(conversationId: String) {
+        val address = tryParseConversable(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            val latestMsg = runCatching { mmsSmsDatabase.getLatestMessageTimestamp(address) }.getOrDefault(0L)
+            val latestReaction = runCatching { reactionDatabase.getLatestReactionTimestamp(address) ?: 0L }.getOrDefault(0L)
+            val lastSeen = max(latestReaction, latestMsg)
+            if (lastSeen > 0L) {
+                storage.updateConversationLastSeenIfNeeded(address, lastSeen)
+            } else {
+                storage.updateConversationLastSeenIfNeeded(address, clock.currentTimeMillis())
+            }
+        }
+    }
+
+    override suspend fun markConversationsAsRead(conversationIds: Set<String>) {
+        for (id in conversationIds) {
+            markAsRead(id)
+        }
+    }
+
+    override suspend fun toggleRead(conversationId: String) {
+        val address = tryParseConversable(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            val threadId = threadDatabase.getThreadId(address) ?: return@withContext
+            val latestMsg = runCatching { mmsSmsDatabase.getLatestMessageTimestamp(address) }.getOrDefault(0L)
+            val recipient = recipientRepository.getRecipientSync(address)
+            val unreadCount = runCatching {
+                mmsSmsDatabase.getUnreadCount(address)
+            }.getOrDefault(0)
+            val isMarkedUnread = runCatching {
+                threadDatabase.getThreads(listOf(address)).firstOrNull()?.isUnread == true
+            }.getOrDefault(false)
+            if (unreadCount > 0 || isMarkedUnread) {
+                storage.updateConversationLastSeenIfNeeded(address, max(latestMsg, clock.currentTimeMillis()))
+            } else if (!recipient.isCommunityInboxRecipient) {
+                storage.markConversationAsUnread(threadId)
+            }
+        }
+    }
+
+    override suspend fun togglePinned(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            val recipient = recipientRepository.getRecipientSync(address)
+            storage.setPinned(address, !recipient.isPinned)
+        }
+    }
+
+    override suspend fun toggleMuted(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            val recipient = recipientRepository.getRecipientSync(address)
+            val currentlyMuted = recipient.isMuted() || recipient.notifyType == NotifyType.NONE
+            recipientSettingsDatabase.save(address) {
+                it.copy(
+                    muteUntil = if (currentlyMuted) null else java.time.Instant.ofEpochMilli(Long.MAX_VALUE / 2),
+                    notifyType = if (currentlyMuted) NotifyType.ALL else NotifyType.NONE,
+                )
+            }
+        }
+    }
+
+    override suspend fun setNotificationLevel(conversationId: String, level: NotificationLevel) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            val (muteUntil, notifyType) = when (level) {
+                NotificationLevel.ALL -> null to NotifyType.ALL
+                NotificationLevel.MENTIONS_ONLY -> null to NotifyType.MENTIONS
+                NotificationLevel.MUTED -> java.time.Instant.ofEpochMilli(Long.MAX_VALUE / 2) to NotifyType.NONE
+            }
+            recipientSettingsDatabase.save(address) {
+                it.copy(muteUntil = muteUntil, notifyType = notifyType)
+            }
+        }
+    }
+
+    override suspend fun acceptMessageRequest(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        conversationRepository.acceptMessageRequest(address)
+    }
+
+    override suspend fun blockConversation(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            conversationRepository.setBlocked(address, true)
+        }
+    }
+
+    override suspend fun unblockConversation(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+
+        withContext(Dispatchers.Default) {
+            conversationRepository.setBlocked(address, false)
+        }
+    }
+
+    override suspend fun deleteConversation(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            dummyConversations.update { it - conversationId }
+            dummyMessages.update { it - conversationId }
+            return
+        }
+
+        withContext(Dispatchers.Default) {
+            val recipient = recipientRepository.getRecipientSync(address)
+            val threadId = threadDatabase.getThreadId(address)
+
+            if (recipient.isLocalNumber) {
+                if (threadId != null) {
+                    conversationRepository.clearAllMessages(threadId, null)
+                }
+            } else {
+                if (!recipient.approved) {
+                    conversationRepository.declineMessageRequest(address)
+                } else {
+                    configFactory.removeContactOrBlindedContact(address)
+                }
+                if (threadId != null) {
+                    runCatching { storage.clearAllMessages(threadId) }
+                    runCatching { threadDatabase.deleteThread(threadId) }
+                }
+            }
+            openedDirectAddresses.update { it - address }
+            dummyMessages.update { it - conversationId }
+        }
+    }
+
+    override suspend fun deleteConversations(conversationIds: Set<String>) {
+        for (id in conversationIds) {
+            deleteConversation(id)
+        }
+    }
+
+    override suspend fun clearMessages(conversationId: String) {
+        val address = tryParseStandardAddress(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            dummyMessages.update { it - conversationId }
+            return
+        }
+
+        withContext(Dispatchers.Default) {
+            val threadId = threadDatabase.getThreadId(address)
+            if (threadId != null) {
+                conversationRepository.clearAllMessages(threadId, null)
+            }
+            dummyMessages.update { it - conversationId }
+        }
+    }
+
+    override suspend fun deleteMessage(conversationId: String, messageId: String) {
+        val prefixSplit = messageId.split(':', limit = 2)
+        if (prefixSplit.size == 2 && (prefixSplit[0] == "sms" || prefixSplit[0] == "mms")) {
+            val rawId = prefixSplit[1].toLongOrNull() ?: return
+            val isMms = prefixSplit[0] == "mms"
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    messageDataProvider.deleteMessage(MessageId(rawId, isMms))
+                }.onFailure {
+                    Log.w(TAG, "Failed to delete message $messageId", it)
+                }
+            }
+            return
+        }
+
+        dummyMessages.update { current ->
+            current + (conversationId to current[conversationId].orEmpty().filterNot { it.id == messageId })
+        }
+    }
+
+    override suspend fun createDirectOrOpen(target: String): String {
+        val trimmed = target.trim()
+        val accountId = AccountId.fromStringOrNull(trimmed)
+            ?.takeIf { it.prefix == IdPrefix.STANDARD }
+        if (accountId != null && loginStateRepository.peekLoginState() != null) {
+            val address = Address.Standard(accountId)
+            withContext(Dispatchers.Default) {
+                threadDatabase.getOrCreateThreadIdFor(address)
+                openedDirectAddresses.update { it + address }
+            }
+            return address.address
+        }
+
+        // Match existing contact by name/displayName if the user typed a contact name.
+        if (loginStateRepository.peekLoginState() != null && trimmed.isNotBlank()) {
+            val matchedAddress = withContext(Dispatchers.Default) {
+                configFactory.withUserConfigs { configs ->
+                    configs.contacts.all().firstOrNull {
+                        it.name.equals(trimmed, ignoreCase = true) ||
+                            it.nickname?.equals(trimmed, ignoreCase = true) == true
+                    }?.let { contact ->
+                        AccountId.fromStringOrNull(contact.id)?.takeIf { it.prefix == IdPrefix.STANDARD }
+                    }
+                }?.let { Address.Standard(it) }
+            }
+            if (matchedAddress != null) {
+                withContext(Dispatchers.Default) {
+                    threadDatabase.getOrCreateThreadIdFor(matchedAddress)
+                    openedDirectAddresses.update { it + matchedAddress }
+                }
+                return matchedAddress.address
+            }
+        }
+
+        // Safe dummy fallback so invalid/arbitrary input never crashes.
+        val id = "dummy-direct:${trimmed.lowercase(Locale.US)}"
+        dummyConversations.update { current ->
+            if (id in current) current else current + (id to Conversation(
+                id = id,
+                name = trimmed.ifBlank { "New Chat" },
+                avatarSeed = trimmed.ifBlank { id },
+                lastMessage = "",
+                timestamp = "Now",
+            ))
+        }
+        return id
+    }
+
+    // --- Dummy-only / safe no-op implementations for features outside Stage B 1:1 text ---
+
+    override suspend fun setReaction(conversationId: String, messageId: String, reaction: MessageReaction) {
+        dummyReactions.update { current ->
+            if (current[messageId] == reaction) current - messageId else current + (messageId to reaction)
+        }
+    }
+
+    override suspend fun toggleSaved(conversationId: String, messageId: String) {
+        dummySavedIds.update { current ->
+            if (messageId in current) current - messageId else current + messageId
+        }
+    }
+
+    override suspend fun toggleJamJoined(conversationId: String, messageId: String) {
+        dummyMessages.update { map ->
+            val updated = map[conversationId]?.map { msg ->
+                if (msg.id == messageId && msg.type is MessageType.JamInvite) {
+                    val jam = msg.type as MessageType.JamInvite
+                    val nowJoined = !jam.isJoined
+                    msg.copy(
+                        type = jam.copy(
+                            isJoined = nowJoined,
+                            listenerCount = max(1, jam.listenerCount + if (nowJoined) 1 else -1),
+                        )
+                    )
+                } else {
+                    msg
+                }
+            }
+            if (updated == null) map else map + (conversationId to updated)
+        }
+    }
+
+    override suspend fun createGroup(name: String, members: List<String>): String {
+        val clean = name.trim().ifBlank { "New Group" }
+        val id = "dummy-group:${System.currentTimeMillis()}"
+        dummyConversations.update { current ->
+            current + (id to Conversation(
+                id = id,
+                name = clean,
+                avatarSeed = clean,
+                lastMessage = "Group created",
+                timestamp = "Now",
+                isGroup = true,
+                participants = listOf(context.getString(R.string.you)) + members,
+                admins = listOf(context.getString(R.string.you)),
+            ))
+        }
+        return id
+    }
+
+    override suspend fun joinCommunity(url: String): String {
+        val clean = url.trim().ifBlank { "https://session.community" }
+        val name = clean.substringAfterLast('/').ifBlank { "Community" }
+        val id = "dummy-community:${clean.hashCode()}"
+        dummyConversations.update { current ->
+            if (id in current) current else current + (id to Conversation(
+                id = id,
+                name = name,
+                avatarSeed = clean,
+                lastMessage = "Joined community",
+                timestamp = "Now",
+                isCommunity = true,
+                communityUrl = clean,
+            ))
+        }
+        return id
+    }
+
+    override suspend fun setDisappearing(
+        conversationId: String,
+        mode: DisappearingMode,
+        duration: DisappearingDuration,
+    ) {
+        dummyDisappearing.update { it + (conversationId to (mode to duration)) }
+    }
+
+    override suspend fun leaveConversation(conversationId: String) {
+        dummyConversations.update { it - conversationId }
+        dummyMessages.update { it - conversationId }
+    }
+
+    // --- Helpers ---
+
+    private fun tryParseConversable(raw: String): Address.Conversable? {
+        return runCatching { Address.fromSerialized(raw) as? Address.Conversable }.getOrNull()
+    }
+
+    private fun tryParseStandardAddress(raw: String): Address.Standard? {
+        val accountId = AccountId.fromStringOrNull(raw)?.takeIf { it.prefix == IdPrefix.STANDARD }
+            ?: return tryParseConversable(raw) as? Address.Standard
+        return Address.Standard(accountId)
+    }
+
+    private fun formatLastMessagePreview(lastMessage: MessageRecord?): String {
+        if (lastMessage == null) return ""
+        if (lastMessage.isDeleted) return context.getString(R.string.deleteMessageDeletedLocally)
+        if (lastMessage.body.isNotBlank()) return lastMessage.body
+        if (lastMessage.isOpenGroupInvitation) return "Community invitation"
+        if (lastMessage.isMms) return "Attachment"
+        return ""
+    }
+
+    private fun formatConversationTimestamp(timestampMs: Long): String {
+        if (timestampMs <= 0L) return ""
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        return if (
+            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+        ) {
+            formatTimeLabel(timestampMs)
+        } else {
+            SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(timestampMs))
+        }
+    }
+
+    private fun calendarDayKey(timestampMs: Long): Int {
+        val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+    }
+
+    private fun formatDayLabel(timestampMs: Long): String {
+        val now = Calendar.getInstance()
+        val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
+        val sameYear = now.get(Calendar.YEAR) == target.get(Calendar.YEAR)
+        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && dayDiff == 0 -> "Today"
+            sameYear && dayDiff == 1 -> "Yesterday"
+            else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(timestampMs))
+        }
+    }
+
+    private fun formatTimeLabel(timestampMs: Long): String {
+        return DateFormat.getTimeFormat(context).format(Date(timestampMs))
+    }
+
+    companion object {
+        private const val TAG = "SessionChatRepository"
+        private const val MESSAGE_HEADER_GAP_MS = 15 * 60 * 1000L
+    }
+}

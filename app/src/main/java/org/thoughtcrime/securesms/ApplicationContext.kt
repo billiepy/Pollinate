@@ -97,6 +97,9 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
     @Inject
     lateinit var attachmentSecretProvider: AttachmentSecretProvider
 
+    @Inject
+    lateinit var sessionChatRepository: Lazy<org.thoughtcrime.securesms.bitchord.SessionChatRepository>
+
 
     @Volatile
     var isAppVisible: Boolean = false
@@ -132,6 +135,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         initializeLogging()
         initializeCrashHandling()
         com.music.bitchord.BitChordInit.onCreate(this)
+        com.music.bitchord.data.chat.ChatBackend.repository = sessionChatRepository.get()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         initializeWebRtc()
