@@ -165,6 +165,7 @@ class SessionChatRepositoryOrderTest {
             preferenceStorage = mockk(relaxed = true),
             pathManager = mockk(relaxed = true),
             clearDataUtils = mockk(relaxed = true),
+            disappearingMessages = mockk(relaxed = true),
         )
 
         val convoId = "dummy-direct:test"
@@ -184,5 +185,19 @@ class SessionChatRepositoryOrderTest {
         assertEquals(2_000_000_002_000L, messages[2].timestampMs)
         assertEquals(MessageType.Text("Same-ms text"), messages[2].type)
         assertEquals(DeliveryStatus.SENT, messages[2].deliveryStatus)
+
+        // Verify tapback <-> Session emoji mapping and Disappearing <-> ExpiryMode round-trips
+        for (tapback in com.music.bitchord.data.chat.MessageReaction.entries) {
+            val emoji = repo.tapbackToEmoji(tapback)
+            assertEquals(tapback, repo.emojiToTapback(emoji))
+        }
+        val mode = repo.uiToExpiryMode(
+            com.music.bitchord.data.chat.DisappearingMode.AFTER_READ,
+            com.music.bitchord.data.chat.DisappearingDuration.M5,
+        )
+        assertEquals(
+            com.music.bitchord.data.chat.DisappearingMode.AFTER_READ to com.music.bitchord.data.chat.DisappearingDuration.M5,
+            repo.expiryModeToUi(mode),
+        )
     }
 }

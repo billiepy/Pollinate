@@ -113,6 +113,7 @@ internal fun ChatDetailsSheet(
                 is MessageType.SongCard -> t.title.contains(q, ignoreCase = true) || t.artist.contains(q, ignoreCase = true)
                 is MessageType.JamInvite -> t.title.contains(q, ignoreCase = true)
                 is MessageType.LinkPreview -> t.title.contains(q, ignoreCase = true) || t.domain.contains(q, ignoreCase = true)
+                is MessageType.Media -> t.fileName.contains(q, ignoreCase = true) || t.caption.orEmpty().contains(q, ignoreCase = true)
             }
         }
     }
@@ -333,6 +334,7 @@ internal fun ChatDetailsSheet(
                                     is MessageType.SongCard -> "${t.title} — ${t.artist}"
                                     is MessageType.JamInvite -> t.title
                                     is MessageType.LinkPreview -> t.title
+                                    is MessageType.Media -> t.caption?.takeIf { it.isNotBlank() } ?: t.fileName.ifBlank { "Attachment" }
                                 }
                                 Text(
                                     text = "${m.senderName}: $preview",

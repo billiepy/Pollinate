@@ -211,9 +211,33 @@ class ChatsViewModel(
         }
     }
 
-    fun deleteMessage(conversationId: String, messageId: String) {
+    fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean = false) {
         viewModelScope.launch {
-            repository.deleteMessage(conversationId, messageId)
+            repository.deleteMessage(conversationId, messageId, forEveryone)
+        }
+    }
+
+    fun sendMediaAttachment(
+        conversationId: String,
+        uriString: String,
+        mimeType: String? = null,
+        fileName: String? = null,
+        isVoiceNote: Boolean = false,
+        durationMs: Long = 0L,
+        caption: String? = null,
+        replyTo: MessageReply? = null,
+    ) {
+        viewModelScope.launch {
+            repository.sendMediaAttachment(
+                conversationId = conversationId,
+                uriString = uriString,
+                mimeType = mimeType,
+                fileName = fileName,
+                isVoiceNote = isVoiceNote,
+                durationMs = durationMs,
+                caption = caption,
+                replyTo = replyTo,
+            )
         }
     }
 

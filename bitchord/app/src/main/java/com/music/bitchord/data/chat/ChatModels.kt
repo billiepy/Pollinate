@@ -167,6 +167,27 @@ sealed interface MessageType {
         val title: String,
         val subtitle: String,
     ) : MessageType
+
+    data class Media(
+        val kind: MediaAttachmentKind,
+        val uri: String,
+        val thumbnailUri: String? = null,
+        val mimeType: String = "",
+        val fileName: String = "",
+        val fileSizeBytes: Long = 0L,
+        val durationMs: Long = 0L,
+        val caption: String? = null,
+        val isPendingDownload: Boolean = false,
+        val isUploading: Boolean = false,
+    ) : MessageType
+}
+
+enum class MediaAttachmentKind {
+    PHOTO,
+    VIDEO,
+    GIF,
+    FILE,
+    AUDIO,
 }
 
 /**
@@ -176,6 +197,7 @@ sealed interface MessageType {
 data class MessageReply(
     val senderName: String,
     val preview: String,
+    val quotedMessageId: String? = null,
 )
 
 /**
@@ -193,8 +215,13 @@ data class Message(
     val timestampLabel: String? = null,
     val replyTo: MessageReply? = null,
     val reaction: MessageReaction? = null,
+    val reactionEmoji: String? = null,
     val deliveryStatus: DeliveryStatus? = null,
     val isSaved: Boolean = false,
+    val senderId: String? = null,
+    val expiresInMs: Long = 0L,
+    val mediaSummary: String? = null,
+    val canDeleteForEveryone: Boolean = false,
 )
 
 /**
@@ -228,7 +255,17 @@ interface ChatRepository {
     suspend fun markConversationsAsRead(conversationIds: Set<String>)
     suspend fun setReaction(conversationId: String, messageId: String, reaction: MessageReaction)
     suspend fun toggleSaved(conversationId: String, messageId: String)
-    suspend fun deleteMessage(conversationId: String, messageId: String)
+    suspend fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean = false)
+    suspend fun sendMediaAttachment(
+        conversationId: String,
+        uriString: String,
+        mimeType: String? = null,
+        fileName: String? = null,
+        isVoiceNote: Boolean = false,
+        durationMs: Long = 0L,
+        caption: String? = null,
+        replyTo: MessageReply? = null,
+    ) {}
     suspend fun toggleJamJoined(conversationId: String, messageId: String)
     suspend fun createDirectOrOpen(target: String): String
     suspend fun createGroup(name: String, members: List<String>): String
@@ -669,6 +706,20 @@ interface SessionSettingsNavigator {
     fun openHelp(context: android.content.Context)
 }
 
+interface VoiceRecordingSession {
+    suspend fun stopAndGetUri(): Triple<String, Long, Long>? // uriString, durationMs, lengthBytes
+    fun cancel()
+}
+
+interface ChatMediaBridge {
+    fun createCameraCaptureUri(context: android.content.Context): android.net.Uri?
+    fun createGifPickerIntent(context: android.content.Context): android.content.Intent?
+    fun startVoiceRecording(
+        scope: kotlinx.coroutines.CoroutineScope,
+        context: android.content.Context,
+    ): VoiceRecordingSession?
+}
+
 /**
  * Global chat backend binding so host apps (e.g. Session) can swap in a real
  * [ChatRepository] without altering BitChord's UI or ViewModels.
@@ -679,6 +730,9 @@ object ChatBackend {
 
     @Volatile
     var settingsNavigator: SessionSettingsNavigator? = null
+
+    @Volatile
+    var mediaBridge: ChatMediaBridge? = null
 }
 
 /**
@@ -866,11 +920,43 @@ class FakeChatRepository : ChatRepository {
         }
     }
 
-    override suspend fun deleteMessage(conversationId: String, messageId: String) {
+    override suspend fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
         messagesFlow.update { all ->
             val thread = all[conversationId] ?: return@update all
             all + (conversationId to thread.filterNot { it.id == messageId })
         }
+    }
+
+    override suspend fun sendMediaAttachment(
+        conversationId: String,
+        uriString: String,
+        mimeType: String?,
+        fileName: String?,
+        isVoiceNote: Boolean,
+        durationMs: Long,
+        caption: String?,
+        replyTo: MessageReply?,
+    ) {
+        val kind = when {
+            isVoiceNote || mimeType?.startsWith("audio/") == true -> MediaAttachmentKind.AUDIO
+            mimeType?.contains("gif", ignoreCase = true) == true -> MediaAttachmentKind.GIF
+            mimeType?.startsWith("video/") == true -> MediaAttachmentKind.VIDEO
+            mimeType?.startsWith("image/") == true -> MediaAttachmentKind.PHOTO
+            else -> MediaAttachmentKind.FILE
+        }
+        appendMessage(
+            conversationId = conversationId,
+            type = MessageType.Media(
+                kind = kind,
+                uri = uriString,
+                mimeType = mimeType.orEmpty(),
+                fileName = fileName ?: kind.name.lowercase(),
+                durationMs = durationMs,
+                caption = caption,
+            ),
+            summaryText = caption?.takeIf { it.isNotBlank() } ?: fileName ?: kind.name,
+            replyTo = replyTo,
+        )
     }
 
     override suspend fun toggleJamJoined(conversationId: String, messageId: String) {

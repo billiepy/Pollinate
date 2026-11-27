@@ -350,10 +350,12 @@ private fun TapbackOption(
  */
 @Composable
 internal fun MessageReactionCornerPill(
-    reaction: MessageReaction,
+    reaction: MessageReaction? = null,
+    reactionEmoji: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (reaction == null && reactionEmoji.isNullOrBlank()) return
     val blue = imessageBlue()
     Box(
         contentAlignment = Alignment.Center,
@@ -403,6 +405,11 @@ internal fun MessageReactionCornerPill(
                 color = Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black,
+            )
+            null -> Text(
+                text = reactionEmoji.orEmpty(),
+                color = Color.White,
+                fontSize = 12.sp,
             )
         }
     }
@@ -542,6 +549,67 @@ internal fun ListenTogetherPlaceholderSheet(
 }
 
 @Composable
+internal fun DeleteMessageDialog(
+    message: Message?,
+    onDeleteForMe: (Message) -> Unit,
+    onDeleteForEveryone: (Message) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (message == null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Delete Message?",
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (message.canDeleteForEveryone) {
+                        "Delete only on this device, or delete for everyone in this conversation."
+                    } else {
+                        "This removes the message from this device."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (message.canDeleteForEveryone) {
+                    TextButton(
+                        onClick = {
+                            onDeleteForEveryone(message)
+                            onDismiss()
+                        },
+                    ) {
+                        Text(
+                            text = "Delete for Everyone",
+                            color = DELETE_ACTION_RED,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        onDeleteForMe(message)
+                        onDismiss()
+                    },
+                ) {
+                    Text(
+                        text = "Delete for Me",
+                        color = DELETE_ACTION_RED,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
 internal fun MessageInfoDialog(
     message: Message?,
     onDismiss: () -> Unit,
@@ -564,11 +632,39 @@ internal fun MessageInfoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("From: ${message.senderName}", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Sent: ${listOfNotNull(message.dayLabel, message.timestampLabel).joinToString(" · ").ifBlank { "Just now" }}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (!message.senderId.isNullOrBlank()) {
+                    Text(
+                        "Account ID: ${message.senderId.take(12)}…${message.senderId.takeLast(6)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val timestampText = remember(message.timestampMs, message.dayLabel, message.timestampLabel) {
+                    if (message.timestampMs > 0L) {
+                        java.text.SimpleDateFormat("MMM d, yyyy · h:mm:ss a", java.util.Locale.getDefault())
+                            .format(java.util.Date(message.timestampMs))
+                    } else {
+                        listOfNotNull(message.dayLabel, message.timestampLabel).joinToString(" · ").ifBlank { "Just now" }
+                    }
+                }
+                Text("Sent: $timestampText", style = MaterialTheme.typography.bodyMedium)
                 Text("Status: $statusText", style = MaterialTheme.typography.bodyMedium)
+                if (message.expiresInMs > 0L) {
+                    val secs = message.expiresInMs / 1000L
+                    val expLabel = when {
+                        secs < 60 -> "${secs}s"
+                        secs < 3600 -> "${secs / 60}m"
+                        secs < 86400 -> "${secs / 3600}h"
+                        else -> "${secs / 86400}d"
+                    }
+                    Text("Disappearing timer: $expLabel", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!message.mediaSummary.isNullOrBlank()) {
+                    Text("Attachment: ${message.mediaSummary}", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!message.reactionEmoji.isNullOrBlank()) {
+                    Text("Reaction: ${message.reactionEmoji}", style = MaterialTheme.typography.bodyMedium)
+                }
                 if (message.isSaved) {
                     Text("Saved: Yes", style = MaterialTheme.typography.bodyMedium)
                 }

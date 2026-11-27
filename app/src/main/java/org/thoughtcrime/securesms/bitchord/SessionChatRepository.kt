@@ -2,6 +2,8 @@ package org.thoughtcrime.securesms.bitchord
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.text.format.DateFormat
 import androidx.lifecycle.asFlow
 import com.music.bitchord.data.chat.ChatRepository
@@ -10,6 +12,7 @@ import com.music.bitchord.data.chat.Conversation
 import com.music.bitchord.data.chat.DeliveryStatus
 import com.music.bitchord.data.chat.DisappearingDuration
 import com.music.bitchord.data.chat.DisappearingMode
+import com.music.bitchord.data.chat.MediaAttachmentKind
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageReaction
 import com.music.bitchord.data.chat.MessageReply
@@ -38,19 +41,26 @@ import kotlinx.coroutines.withContext
 import network.loki.messenger.R
 import network.loki.messenger.libsession_util.PRIORITY_HIDDEN
 import network.loki.messenger.libsession_util.PRIORITY_VISIBLE
+import network.loki.messenger.libsession_util.util.ExpiryMode
 import org.session.libsession.database.MessageDataProvider
 import org.session.libsession.messaging.messages.ProfileUpdateHandler
 import org.session.libsession.messaging.messages.applyExpiryMode
+import org.session.libsession.messaging.messages.signal.OutgoingMediaMessage
 import org.session.libsession.messaging.messages.signal.OutgoingTextMessage
+import org.session.libsession.messaging.messages.visible.Reaction
 import org.session.libsession.messaging.messages.visible.VisibleMessage
 import org.session.libsession.messaging.sending_receiving.MessageSender
+import org.session.libsession.messaging.sending_receiving.quotes.QuoteModel
 import org.session.libsession.network.SnodeClock
 import org.session.libsession.network.model.PathStatus
 import org.session.libsession.network.onion.PathManager
 import org.session.libsession.utilities.Address
+import org.session.libsession.utilities.MediaTypes
 import org.session.libsession.utilities.TextSecurePreferences
 import org.session.libsession.utilities.isCommunity
 import org.session.libsession.utilities.isGroupOrCommunity
+import org.session.libsession.utilities.isGroupV2
+import org.session.libsession.utilities.isLegacyGroup
 import org.session.libsession.utilities.observeBooleanKey
 import org.session.libsession.utilities.recipients.Recipient
 import org.session.libsession.utilities.recipients.RecipientData
@@ -62,6 +72,7 @@ import org.session.libsignal.utilities.AccountId
 import org.session.libsignal.utilities.IdPrefix
 import org.session.libsignal.utilities.Log
 import org.thoughtcrime.securesms.auth.LoginStateRepository
+import org.thoughtcrime.securesms.conversation.disappearingmessages.DisappearingMessages
 import org.thoughtcrime.securesms.database.MmsDatabase
 import org.thoughtcrime.securesms.database.MmsSmsDatabase
 import org.thoughtcrime.securesms.database.MmsSmsDatabaseExt.getLatestMessageTimestamp
@@ -78,10 +89,19 @@ import org.thoughtcrime.securesms.database.getThreadId
 import org.thoughtcrime.securesms.database.getThreads
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.NotifyType
+import org.thoughtcrime.securesms.database.model.ReactionRecord
 import org.thoughtcrime.securesms.database.model.ThreadRecord
 import org.thoughtcrime.securesms.dependencies.ConfigFactory
 import org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
+import org.thoughtcrime.securesms.mms.AudioSlide
+import org.thoughtcrime.securesms.mms.DocumentSlide
+import org.thoughtcrime.securesms.mms.GifSlide
+import org.thoughtcrime.securesms.mms.ImageSlide
+import org.thoughtcrime.securesms.mms.Slide
+import org.thoughtcrime.securesms.mms.SlideDeck
+import org.thoughtcrime.securesms.mms.VideoSlide
 import org.thoughtcrime.securesms.notifications.NotificationPreferences
 import org.thoughtcrime.securesms.notifications.NotificationPrivacy
 import org.thoughtcrime.securesms.preferences.CommunicationPreferences
@@ -91,6 +111,8 @@ import org.thoughtcrime.securesms.pro.ProStatusManager
 import org.thoughtcrime.securesms.repository.ConversationRepository
 import org.thoughtcrime.securesms.sskenvironment.TypingStatusRepository
 import org.thoughtcrime.securesms.util.ClearDataUtils
+import org.thoughtcrime.securesms.util.FilenameUtils
+import org.thoughtcrime.securesms.util.MediaUtil
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -131,6 +153,7 @@ class SessionChatRepository @Inject constructor(
     private val preferenceStorage: PreferenceStorage,
     private val pathManager: PathManager,
     private val clearDataUtils: ClearDataUtils,
+    private val disappearingMessages: DisappearingMessages,
 ) : ChatRepository {
 
     private val localSettings = MutableStateFlow(ChatSettingsState())
@@ -157,11 +180,16 @@ class SessionChatRepository @Inject constructor(
             emit(emptyList())
         }
 
+        val settingsChangeFlow = loginStateRepository.flowWithLoggedInState {
+            recipientSettingsDatabase.changeNotification.map { }.onStart { emit(Unit) }
+        }.catch { emit(Unit) }
+
         val extrasFlow = combine(
             openedDirectAddresses,
             dummyConversations,
             dummyDisappearing,
-        ) { opened, dummies, disappearing ->
+            settingsChangeFlow,
+        ) { opened, dummies, disappearing, _ ->
             Triple(opened, dummies, disappearing)
         }
 
@@ -302,6 +330,9 @@ class SessionChatRepository @Inject constructor(
             else -> NotificationLevel.ALL
         }
 
+        val (resolvedMode, resolvedDuration) = expiryModeToUi(recipient.expiryMode)
+            ?: (disappearing?.let { it.first to it.second } ?: (DisappearingMode.OFF to DisappearingDuration.H1))
+
         return Conversation(
             id = address.address,
             name = name,
@@ -318,10 +349,42 @@ class SessionChatRepository @Inject constructor(
             communityUrl = (address as? Address.Community)?.let { "${it.serverUrl}/${it.room}" },
             isMessageRequest = isMessageRequest,
             isBlocked = isBlocked,
-            disappearingMode = disappearing?.first ?: DisappearingMode.OFF,
-            disappearingDuration = disappearing?.second ?: DisappearingDuration.H1,
+            disappearingMode = resolvedMode,
+            disappearingDuration = resolvedDuration,
             notificationLevel = notificationLevel,
         )
+    }
+
+    internal fun expiryModeToUi(expiryMode: ExpiryMode): Pair<DisappearingMode, DisappearingDuration>? {
+        val (uiMode, secs) = when (expiryMode) {
+            ExpiryMode.NONE -> return DisappearingMode.OFF to DisappearingDuration.H1
+            is ExpiryMode.AfterSend -> DisappearingMode.AFTER_SEND to expiryMode.duration.inWholeSeconds
+            is ExpiryMode.AfterRead -> DisappearingMode.AFTER_READ to expiryMode.duration.inWholeSeconds
+        }
+        val dur = DisappearingDuration.entries.minByOrNull { kotlin.math.abs(durationSeconds(it) - secs) }
+            ?: DisappearingDuration.H1
+        return uiMode to dur
+    }
+
+    private fun durationSeconds(duration: DisappearingDuration): Long = when (duration) {
+        DisappearingDuration.S5 -> 5L
+        DisappearingDuration.S10 -> 10L
+        DisappearingDuration.S30 -> 30L
+        DisappearingDuration.M1 -> 60L
+        DisappearingDuration.M5 -> 300L
+        DisappearingDuration.H1 -> 3600L
+        DisappearingDuration.H12 -> 43200L
+        DisappearingDuration.D1 -> 86400L
+        DisappearingDuration.W1 -> 604800L
+    }
+
+    internal fun uiToExpiryMode(mode: DisappearingMode, duration: DisappearingDuration): ExpiryMode {
+        val secs = durationSeconds(duration)
+        return when (mode) {
+            DisappearingMode.OFF -> ExpiryMode.NONE
+            DisappearingMode.AFTER_SEND -> ExpiryMode.AfterSend(secs)
+            DisappearingMode.AFTER_READ -> ExpiryMode.AfterRead(secs)
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -345,6 +408,7 @@ class SessionChatRepository @Inject constructor(
                 threadDatabase.changeNotification.map { },
                 smsDatabase.changeNotification.map { },
                 mmsDatabase.changeNotification.map { },
+                reactionDatabase.changeNotification.map { },
                 recipientSettingsDatabase.changeNotification.map { },
             ).onStart { emit(Unit) }
         }.catch { e ->
@@ -415,16 +479,19 @@ class SessionChatRepository @Inject constructor(
 
         val result = ArrayList<Message>()
 
+        val selfAddress = loginStateRepository.getLocalNumber()
         mmsSmsDatabase.getConversation(threadId, false).use { cursor ->
             val reader = mmsSmsDatabase.readerFor(cursor)
             var record = reader.next
             while (record != null) {
                 val body = record.body
+                val mmsRecord = record as? MmsMessageRecord
+                val primarySlide = mmsRecord?.slideDeck?.slides?.firstOrNull()
                 if (!record.isDeleted &&
                     !record.isControlMessage &&
                     !record.isUnsupportedMessage &&
-                    body.isNotBlank() &&
-                    !body.startsWith(ListenTogetherPayload.PREFIX_LT1)
+                    !body.startsWith(ListenTogetherPayload.PREFIX_LT1) &&
+                    (body.isNotBlank() || primarySlide != null)
                 ) {
                     val sentTs = record.dateSent
 
@@ -444,11 +511,30 @@ class SessionChatRepository @Inject constructor(
                         null
                     }
                     val msgId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
-                    val messageType = mapBodyToMessageType(
-                        body = body,
-                        senderName = senderName,
-                        jamState = jamState,
-                    )
+                    val messageType = if (primarySlide != null) {
+                        mapSlideToMessageType(primarySlide, body.takeIf { it.isNotBlank() }, record.isOutgoing)
+                    } else {
+                        mapBodyToMessageType(
+                            body = body,
+                            senderName = senderName,
+                            jamState = jamState,
+                        )
+                    }
+                    val replyTo = mmsRecord?.quote?.let { quote ->
+                        MessageReply(
+                            senderName = if (quote.author.isLocalNumber) myName else quote.author.displayName(),
+                            preview = quote.text?.takeIf { it.isNotBlank() }
+                                ?: quote.attachment.body
+                                ?: "Attachment",
+                            quotedMessageId = quote.quoteMessageId?.let {
+                                "${if (it.mms) "mms" else "sms"}:${it.id}"
+                            },
+                        )
+                    }
+                    val (mappedReaction, rawEmoji) = extractPrimaryReaction(record.reactions, selfAddress)
+                    val mediaSummary = (messageType as? MessageType.Media)?.let { m ->
+                        m.fileName.ifBlank { m.kind.name.lowercase() }
+                    }
 
                     result.add(
                         Message(
@@ -458,7 +544,14 @@ class SessionChatRepository @Inject constructor(
                             isFromMe = record.isOutgoing,
                             type = messageType,
                             timestampMs = sentTs,
+                            replyTo = replyTo,
+                            reaction = mappedReaction,
+                            reactionEmoji = rawEmoji,
                             deliveryStatus = status,
+                            senderId = record.individualRecipient.address.address,
+                            expiresInMs = record.expiresIn,
+                            mediaSummary = mediaSummary,
+                            canDeleteForEveryone = record.isOutgoing && !address.isLegacyGroup,
                         )
                     )
                 }
@@ -466,6 +559,62 @@ class SessionChatRepository @Inject constructor(
             }
         }
         return result
+    }
+
+    private fun mapSlideToMessageType(
+        slide: Slide,
+        caption: String?,
+        isOutgoing: Boolean,
+    ): MessageType.Media {
+        val att = slide.asAttachment()
+        val kind = when {
+            slide is AudioSlide || MediaUtil.isAudioType(slide.contentType) -> MediaAttachmentKind.AUDIO
+            slide is GifSlide || MediaUtil.isGif(slide.contentType) -> MediaAttachmentKind.GIF
+            slide is VideoSlide || MediaUtil.isVideoType(slide.contentType) -> MediaAttachmentKind.VIDEO
+            slide is ImageSlide || MediaUtil.isImageType(slide.contentType) -> MediaAttachmentKind.PHOTO
+            else -> MediaAttachmentKind.FILE
+        }
+        return MessageType.Media(
+            kind = kind,
+            uri = (slide.uri ?: slide.thumbnailUri)?.toString().orEmpty(),
+            thumbnailUri = slide.thumbnailUri?.toString(),
+            mimeType = slide.contentType,
+            fileName = slide.filename,
+            fileSizeBytes = att.size,
+            durationMs = att.audioDurationMs,
+            caption = caption,
+            isPendingDownload = slide.isPendingDownload,
+            isUploading = isOutgoing && slide.isInProgress,
+        )
+    }
+
+    private fun extractPrimaryReaction(
+        reactions: List<ReactionRecord>,
+        selfAddress: String?,
+    ): Pair<MessageReaction?, String?> {
+        if (reactions.isEmpty()) return null to null
+        val chosen = reactions.firstOrNull { selfAddress != null && it.author == selfAddress }
+            ?: reactions.last()
+        return emojiToTapback(chosen.emoji) to chosen.emoji
+    }
+
+    internal fun emojiToTapback(emoji: String): MessageReaction? = when (emoji) {
+        "❤️", "❤", "♥", "💕", "💗" -> MessageReaction.HEART
+        "👍", "👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿" -> MessageReaction.THUMBS_UP
+        "👎", "👎🏻", "👎🏼", "👎🏽", "👎🏾", "👎🏿" -> MessageReaction.THUMBS_DOWN
+        "😂", "🤣", "😆", "😹" -> MessageReaction.HAHA
+        "❗", "‼️", "!", "⁉️" -> MessageReaction.EXCLAMATION
+        "❓", "❔", "?" -> MessageReaction.QUESTION
+        else -> null
+    }
+
+    internal fun tapbackToEmoji(reaction: MessageReaction): String = when (reaction) {
+        MessageReaction.HEART -> "❤️"
+        MessageReaction.THUMBS_UP -> "👍"
+        MessageReaction.THUMBS_DOWN -> "👎"
+        MessageReaction.HAHA -> "😂"
+        MessageReaction.EXCLAMATION -> "❗"
+        MessageReaction.QUESTION -> "❓"
     }
 
     private fun mapBodyToMessageType(
@@ -741,23 +890,180 @@ class SessionChatRepository @Inject constructor(
             }
 
             val threadId = threadDatabase.getOrCreateThreadIdFor(address)
-            val insertedId = smsDatabase.insertMessageOutbox(
-                threadId,
-                OutgoingTextMessage(
-                    message,
-                    address,
-                    threadRecipient.expiryMode.expiryMillis,
-                    0L,
-                ),
-                false,
-                now,
-            )
-            message.id = MessageId(insertedId, false)
-
-            messageSender.send(message, address)
+            val quotePair = buildQuoteForReply(replyTo, threadRecipient)
+            if (quotePair != null) {
+                val (networkQuote, localQuote) = quotePair
+                val expireStartedAt = if (threadRecipient.expiryMode is ExpiryMode.AfterSend) now else 0L
+                val outMsg = OutgoingMediaMessage(
+                    message = message,
+                    recipient = address,
+                    attachments = emptyList(),
+                    outgoingQuote = localQuote,
+                    linkPreview = null,
+                    expiresInMillis = threadRecipient.expiryMode.expiryMillis,
+                    expireStartedAt = expireStartedAt,
+                )
+                val insertedId = mmsDatabase.insertMessageOutbox(outMsg, threadId, false)
+                message.id = MessageId(insertedId, true)
+                messageSender.send(message, address, networkQuote, null)
+            } else {
+                val insertedId = smsDatabase.insertMessageOutbox(
+                    threadId,
+                    OutgoingTextMessage(
+                        message,
+                        address,
+                        threadRecipient.expiryMode.expiryMillis,
+                        0L,
+                    ),
+                    false,
+                    now,
+                )
+                message.id = MessageId(insertedId, false)
+                messageSender.send(message, address)
+            }
             storage.updateConversationLastSeenIfNeeded(address, now)
             openedDirectAddresses.update { it - address }
         }
+    }
+
+    private fun buildQuoteForReply(
+        replyTo: MessageReply?,
+        threadRecipient: Recipient,
+    ): Pair<QuoteModel, QuoteModel>? {
+        val msgId = parseMessageId(replyTo?.quotedMessageId ?: return null) ?: return null
+        val orig = runCatching { mmsSmsDatabase.getMessageById(msgId) }.getOrNull() ?: return null
+        val quotedAttachments = (orig as? MmsMessageRecord)?.slideDeck?.asAttachments().orEmpty()
+        val localNumber = loginStateRepository.getLocalNumber() ?: return null
+        val author = if (orig.isOutgoing) {
+            Address.fromSerialized(localNumber)
+        } else {
+            orig.individualRecipient.address
+        }
+        val quote = QuoteModel(orig.dateSent, author, orig.body, false, quotedAttachments)
+        return quote to quote
+    }
+
+    private fun parseMessageId(rawId: String): MessageId? {
+        val parts = rawId.split(':', limit = 2)
+        if (parts.size != 2) return null
+        val id = parts[1].toLongOrNull() ?: return null
+        return when (parts[0]) {
+            "sms" -> MessageId(id, false)
+            "mms" -> MessageId(id, true)
+            else -> null
+        }
+    }
+
+    override suspend fun sendMediaAttachment(
+        conversationId: String,
+        uriString: String,
+        mimeType: String?,
+        fileName: String?,
+        isVoiceNote: Boolean,
+        durationMs: Long,
+        caption: String?,
+        replyTo: MessageReply?,
+    ) {
+        val address = tryParseConversable(conversationId)
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            val kind = when {
+                isVoiceNote || mimeType?.startsWith("audio/") == true -> MediaAttachmentKind.AUDIO
+                mimeType?.contains("gif", ignoreCase = true) == true -> MediaAttachmentKind.GIF
+                mimeType?.startsWith("video/") == true -> MediaAttachmentKind.VIDEO
+                mimeType?.startsWith("image/") == true -> MediaAttachmentKind.PHOTO
+                else -> MediaAttachmentKind.FILE
+            }
+            appendDummyMessage(
+                conversationId = conversationId,
+                type = MessageType.Media(
+                    kind = kind,
+                    uri = uriString,
+                    mimeType = mimeType.orEmpty(),
+                    fileName = fileName ?: kind.name.lowercase(),
+                    durationMs = durationMs,
+                    caption = caption?.takeIf { it.isNotBlank() },
+                ),
+                replyTo = replyTo,
+            )
+            return
+        }
+
+        withContext(Dispatchers.Default) {
+            val uri = Uri.parse(uriString)
+            val resolvedMime = mimeType?.takeIf { it.isNotBlank() && !it.endsWith("/*") }
+                ?: MediaUtil.getMimeType(context, uri)
+                ?: "application/octet-stream"
+            val resolvedName = fileName?.takeIf { it.isNotBlank() }
+                ?: FilenameUtils.getFilenameFromUri(context, uri, resolvedMime)
+            val sizeBytes = resolveUriSize(uri)
+            val cleanCaption = caption?.takeIf { it.isNotBlank() }
+
+            val slide: Slide = when {
+                isVoiceNote || MediaUtil.isAudioType(resolvedMime) -> {
+                    AudioSlide(context, uri, resolvedName, sizeBytes, resolvedMime, isVoiceNote, durationMs)
+                }
+                MediaUtil.isGif(resolvedMime) -> {
+                    val dims = runCatching { MediaUtil.getDimensions(context, resolvedMime, uri) }.getOrNull()
+                    GifSlide(context, uri, resolvedName, sizeBytes, dims?.first ?: 0, dims?.second ?: 0, cleanCaption)
+                }
+                MediaUtil.isVideoType(resolvedMime) -> {
+                    VideoSlide(context, uri, resolvedName, sizeBytes, cleanCaption)
+                }
+                MediaUtil.isImageType(resolvedMime) -> {
+                    val dims = runCatching { MediaUtil.getDimensions(context, resolvedMime, uri) }.getOrNull()
+                    ImageSlide(context, uri, resolvedName, sizeBytes, dims?.first ?: 0, dims?.second ?: 0, cleanCaption)
+                }
+                else -> {
+                    DocumentSlide(context, uri, resolvedName, resolvedMime, sizeBytes)
+                }
+            }
+
+            val threadRecipient = recipientRepository.getRecipientSync(address)
+            if (address is Address.Standard) {
+                beforeSendApproveIfNeeded(address, threadRecipient)
+            }
+            val now = clock.currentTimeMillis()
+            val message = VisibleMessage().apply {
+                sentTimestamp = now
+                text = cleanCaption
+                proStatusManager.addProFeatures(this)
+                applyExpiryMode(threadRecipient)
+            }
+            val threadId = threadDatabase.getOrCreateThreadIdFor(address)
+            val quotePair = buildQuoteForReply(replyTo, threadRecipient)
+            val expireStartedAt = if (threadRecipient.expiryMode is ExpiryMode.AfterSend) now else 0L
+            val outgoing = OutgoingMediaMessage(
+                message = message,
+                recipient = address,
+                attachments = listOf(slide.asAttachment()),
+                outgoingQuote = quotePair?.second,
+                linkPreview = null,
+                expiresInMillis = threadRecipient.expiryMode.expiryMillis,
+                expireStartedAt = expireStartedAt,
+            )
+            val mmsRowId = mmsDatabase.insertMessageOutbox(outgoing, threadId, false)
+            message.id = MessageId(mmsRowId, true)
+            messageSender.send(message, address, quotePair?.first, null)
+            storage.updateConversationLastSeenIfNeeded(address, now)
+            if (address is Address.Standard) {
+                openedDirectAddresses.update { it - address }
+            }
+        }
+    }
+
+    private fun resolveUriSize(uri: Uri): Long {
+        if (uri.scheme == "file") {
+            val f = uri.path?.let { java.io.File(it) }
+            if (f != null && f.exists()) return f.length()
+        }
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0) c.getLong(idx) else null
+                } else null
+            }
+        }.getOrNull() ?: 0L
     }
 
     private fun beforeSendApproveIfNeeded(address: Address.Standard, recipient: Recipient) {
@@ -940,7 +1246,7 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun togglePinned(conversationId: String) {
-        val address = tryParseStandardAddress(conversationId) ?: return
+        val address = tryParseConversable(conversationId) ?: return
         if (loginStateRepository.peekLoginState() == null) return
 
         withContext(Dispatchers.Default) {
@@ -950,7 +1256,7 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun toggleMuted(conversationId: String) {
-        val address = tryParseStandardAddress(conversationId) ?: return
+        val address = tryParseConversable(conversationId) ?: return
         if (loginStateRepository.peekLoginState() == null) return
 
         withContext(Dispatchers.Default) {
@@ -966,7 +1272,7 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun setNotificationLevel(conversationId: String, level: NotificationLevel) {
-        val address = tryParseStandardAddress(conversationId) ?: return
+        val address = tryParseConversable(conversationId) ?: return
         if (loginStateRepository.peekLoginState() == null) return
 
         withContext(Dispatchers.Default) {
@@ -1060,16 +1366,39 @@ class SessionChatRepository @Inject constructor(
         }
     }
 
-    override suspend fun deleteMessage(conversationId: String, messageId: String) {
-        val prefixSplit = messageId.split(':', limit = 2)
-        if (prefixSplit.size == 2 && (prefixSplit[0] == "sms" || prefixSplit[0] == "mms")) {
-            val rawId = prefixSplit[1].toLongOrNull() ?: return
-            val isMms = prefixSplit[0] == "mms"
+    override suspend fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
+        val parsedId = parseMessageId(messageId)
+        val address = tryParseConversable(conversationId)
+        if (parsedId != null && address != null && loginStateRepository.peekLoginState() != null) {
             withContext(Dispatchers.Default) {
-                runCatching {
-                    messageDataProvider.deleteMessage(MessageId(rawId, isMms))
-                }.onFailure {
-                    Log.w(TAG, "Failed to delete message $messageId", it)
+                val record = runCatching { mmsSmsDatabase.getMessageById(parsedId) }.getOrNull()
+                if (record == null) {
+                    runCatching { messageDataProvider.deleteMessage(parsedId) }
+                    return@withContext
+                }
+                if (forEveryone) {
+                    runCatching {
+                        conversationRepository.markAsDeletedLocally(
+                            setOf(record),
+                            context.getString(R.string.deleteMessageDeletedLocally),
+                        )
+                        val recipient = recipientRepository.getRecipientSync(address)
+                        when {
+                            recipient.isLocalNumber -> conversationRepository.deleteNoteToSelfMessagesRemotely(address, setOf(record))
+                            address is Address.Standard -> conversationRepository.delete1on1MessagesRemotely(address, setOf(record))
+                            address.isGroupV2 -> conversationRepository.deleteGroupV2MessagesRemotely(address, setOf(record))
+                            address.isLegacyGroup -> conversationRepository.deleteLegacyGroupMessagesRemotely(address, setOf(record))
+                            address is Address.Community -> conversationRepository.deleteCommunityMessagesRemotely(address, setOf(record))
+                        }
+                    }.onFailure {
+                        Log.w(TAG, "Failed to delete message for everyone $messageId", it)
+                    }
+                } else {
+                    runCatching {
+                        conversationRepository.deleteMessages(setOf(record))
+                    }.onFailure {
+                        Log.w(TAG, "Failed to delete message $messageId", it)
+                    }
                 }
             }
             return
@@ -1131,6 +1460,52 @@ class SessionChatRepository @Inject constructor(
     // --- Dummy-only / safe no-op implementations for features outside Stage B 1:1 text ---
 
     override suspend fun setReaction(conversationId: String, messageId: String, reaction: MessageReaction) {
+        val parsedId = parseMessageId(messageId)
+        val address = tryParseConversable(conversationId)
+        if (parsedId != null && address != null && loginStateRepository.peekLoginState() != null) {
+            withContext(Dispatchers.Default) {
+                val author = loginStateRepository.getLocalNumber() ?: return@withContext
+                val record = runCatching { mmsSmsDatabase.getMessageById(parsedId) }.getOrNull() ?: return@withContext
+                val emoji = tapbackToEmoji(reaction)
+                val now = clock.currentTimeMillis()
+                val originalAuthor = if (record.isOutgoing) {
+                    author
+                } else {
+                    record.individualRecipient.address.address
+                }
+
+                val existingOwn = record.reactions.filter { it.author == author }
+                val alreadyHasSame = existingOwn.any { it.emoji == emoji }
+
+                existingOwn.forEach { prev ->
+                    reactionDatabase.deleteReaction(prev.emoji, record.messageId, author)
+                    val removeMsg = VisibleMessage().apply {
+                        sentTimestamp = now
+                        this.reaction = Reaction.from(record.timestamp, originalAuthor, prev.emoji, false)
+                    }
+                    runCatching { messageSender.send(removeMsg, address) }
+                }
+
+                if (!alreadyHasSame) {
+                    val addRecord = ReactionRecord(
+                        messageId = record.messageId,
+                        author = author,
+                        emoji = emoji,
+                        count = 1L,
+                        dateSent = now,
+                        dateReceived = now,
+                    )
+                    reactionDatabase.addReaction(addRecord)
+                    val addMsg = VisibleMessage().apply {
+                        sentTimestamp = now
+                        this.reaction = Reaction.from(record.timestamp, originalAuthor, emoji, true)
+                    }
+                    runCatching { messageSender.send(addMsg, address) }
+                }
+            }
+            return
+        }
+
         dummyReactions.update { current ->
             if (current[messageId] == reaction) current - messageId else current + (messageId to reaction)
         }
@@ -1235,6 +1610,17 @@ class SessionChatRepository @Inject constructor(
         mode: DisappearingMode,
         duration: DisappearingDuration,
     ) {
+        val address = tryParseConversable(conversationId)
+        if (address != null && loginStateRepository.peekLoginState() != null) {
+            withContext(Dispatchers.Default) {
+                disappearingMessages.set(
+                    address = address,
+                    mode = uiToExpiryMode(mode, duration),
+                    isGroup = address.isGroupOrCommunity,
+                )
+            }
+            return
+        }
         dummyDisappearing.update { it + (conversationId to (mode to duration)) }
     }
 
@@ -1261,6 +1647,10 @@ class SessionChatRepository @Inject constructor(
         ListenTogetherPayload.formatFriendlyMessagePreview(lastMessage.body)?.let { return it }
         if (lastMessage.body.isNotBlank()) return lastMessage.body
         if (lastMessage.isOpenGroupInvitation) return "Community invitation"
+        val firstSlide = (lastMessage as? MmsMessageRecord)?.slideDeck?.slides?.firstOrNull()
+        if (firstSlide != null) {
+            return firstSlide.body ?: "Attachment"
+        }
         if (lastMessage.isMms) return "Attachment"
         return ""
     }

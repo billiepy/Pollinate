@@ -174,6 +174,52 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
             override fun openHelp(context: android.content.Context) =
                 launch(context, org.thoughtcrime.securesms.preferences.HelpSettingsActivity::class.java)
         }
+        com.music.bitchord.data.chat.ChatBackend.mediaBridge = object : com.music.bitchord.data.chat.ChatMediaBridge {
+            override fun createCameraCaptureUri(context: android.content.Context): android.net.Uri? {
+                return runCatching {
+                    val dir = org.session.libsignal.utilities.ExternalStorageUtil.getImageDir(context)
+                    val file = java.io.File.createTempFile("bitchord-cam-", ".jpg", dir)
+                    org.thoughtcrime.securesms.util.FileProviderUtil.getUriFor(context, file)
+                }.getOrNull()
+            }
+
+            override fun createGifPickerIntent(context: android.content.Context): Intent {
+                return Intent(context, org.thoughtcrime.securesms.giph.ui.GiphyActivity::class.java).apply {
+                    putExtra(org.thoughtcrime.securesms.giph.ui.GiphyActivity.EXTRA_IS_MMS, false)
+                }
+            }
+
+            override fun startVoiceRecording(
+                scope: kotlinx.coroutines.CoroutineScope,
+                context: android.content.Context,
+            ): com.music.bitchord.data.chat.VoiceRecordingSession? {
+                return runCatching {
+                    val startMs = System.currentTimeMillis()
+                    val handle = org.thoughtcrime.securesms.audio.recordAudio(scope, context)
+                    object : com.music.bitchord.data.chat.VoiceRecordingSession {
+                        override suspend fun stopAndGetUri(): Triple<String, Long, Long>? {
+                            val elapsed = System.currentTimeMillis() - startMs
+                            if (!org.thoughtcrime.securesms.util.MediaUtil.voiceMessageMeetsMinimumDuration(elapsed)) {
+                                handle.cancel()
+                                return null
+                            }
+                            return runCatching {
+                                val res = handle.stop()
+                                Triple(
+                                    android.net.Uri.fromFile(res.file).toString(),
+                                    res.duration.inWholeMilliseconds,
+                                    res.length,
+                                )
+                            }.getOrNull()
+                        }
+
+                        override fun cancel() {
+                            handle.cancel()
+                        }
+                    }
+                }.getOrNull()
+            }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         initializeWebRtc()
