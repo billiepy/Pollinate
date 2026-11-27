@@ -25,7 +25,11 @@ class ListenTogetherSyncEngine(
     private val sendTransport: suspend (ListenTogetherPayload) -> Unit,
     private val onLog: (String) -> Unit,
     private val onPingStatsChanged: (rttMs: Long?) -> Unit = {},
+    private val onPeerHeard: () -> Unit = {},
     private val onTestEnd: (controllerSentCounts: Map<String, Int>, diagnostics: SyncDiagnosticsSnapshot) -> Unit = { _, _ -> },
+    private val onControllerTestEnd: ((controllerSentCounts: Map<String, Int>, diagnostics: SyncDiagnosticsSnapshot) -> Unit)? = null,
+    private val onTestReportReceived: (ListenTogetherPayload.TestReport) -> Unit = {},
+    private val getReceiverDeviceInfo: () -> Triple<String?, Boolean?, Boolean?> = { Triple(null, null, null) },
 ) {
     interface PlayerAdapter {
         val isReady: Boolean
@@ -134,6 +138,7 @@ class ListenTogetherSyncEngine(
     private var resumedAfter45sPauseFlag = false
     private var awaitingNewTestReset = false
     private var lastTestEndKey: String? = null
+    private var lastTestReportKey: String? = null
 
     fun lastRttMs(): Long? = lastPingRttMs
 
@@ -583,7 +588,60 @@ class ListenTogetherSyncEngine(
             }
             val snap = getDiagnosticsSnapshot()
             withContext(mainDispatcher) {
-                onTestEnd(counts, snap)
+                val cb = onControllerTestEnd ?: onTestEnd
+                cb(counts, snap)
+            }
+        }
+    }
+
+    private fun sendTestReport(snap: SyncDiagnosticsSnapshot) {
+        scope.launch(ioDispatcher) {
+            if (!canSend()) return@launch
+            val (notifMode, jamRunning, batteryOptIgnored) = getReceiverDeviceInfo()
+            val report = ListenTogetherPayload.TestReport(
+                recvCounts = snap.recvCounts,
+                staleIgnored = snap.staleIgnored,
+                screenOnRecv = snap.screenOnRecv,
+                screenOffRecv = snap.screenOffRecv,
+                latenciesMs = snap.latenciesMs,
+                heartbeatDriftsMs = snap.heartbeatDriftsMs,
+                hardSeeksAfterPlay = snap.hardSeeksAfterPlay,
+                resumedAfter45sPause = snap.resumedAfter45sPause,
+                notifMode = notifMode,
+                jamServiceRunning = jamRunning,
+                batteryOptIgnored = batteryOptIgnored,
+            )
+            val seq = sendSeq.incrementAndGet()
+            val sentAt = clockNowMs()
+            val payload = ListenTogetherPayload.testReport(seq = seq, sentAtMs = sentAt, report = report)
+            try {
+                sendTransport(payload)
+                onLog("Sent TEST_REPORT | seq=$seq | recvCounts=${report.recvCounts}")
+                return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onLog("Failed to send TEST_REPORT: ${e.message}")
+            }
+            for (retry in 1..MAX_SEND_RETRIES) {
+                delay(RETRY_DELAY_MS)
+                if (!isActive) return@launch
+                resyncClock()
+                val retrySeq = sendSeq.incrementAndGet()
+                val retryPayload = ListenTogetherPayload.testReport(
+                    seq = retrySeq,
+                    sentAtMs = clockNowMs(),
+                    report = report,
+                )
+                try {
+                    sendTransport(retryPayload)
+                    onLog("Sent TEST_REPORT (retry $retry/$MAX_SEND_RETRIES) | seq=$retrySeq | recvCounts=${report.recvCounts}")
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onLog("Retry $retry/$MAX_SEND_RETRIES failed for TEST_REPORT: ${e.message}")
+                }
             }
         }
     }
@@ -595,6 +653,7 @@ class ListenTogetherSyncEngine(
         metaSuffix: String = "",
         isScreenOn: Boolean = true,
     ) {
+        onPeerHeard()
         when (payload.type) {
             ListenTogetherPayload.TYPE_PING -> {
                 handlePingReceived(payload)
@@ -617,8 +676,26 @@ class ListenTogetherSyncEngine(
                     val controllerCounts = payload.sentCounts ?: emptyMap()
                     val snap = getDiagnosticsSnapshot()
                     onLog("${timePrefix(timeStr)}Recv: TEST_END | seq=${payload.seq} | sentCounts=$controllerCounts$metaSuffix")
+                    sendTestReport(snap)
                     scope.launch(mainDispatcher) {
                         onTestEnd(controllerCounts, snap)
+                    }
+                }
+                return
+            }
+            ListenTogetherPayload.TYPE_TEST_REPORT -> {
+                val reportKey = "$sender:${payload.seq}:${payload.sentAtMs}"
+                val isNew = synchronized(diagLock) {
+                    if (lastTestReportKey == reportKey) false else {
+                        lastTestReportKey = reportKey
+                        true
+                    }
+                }
+                val report = payload.report
+                if (isNew && report != null) {
+                    onLog("${timePrefix(timeStr)}Recv: TEST_REPORT | seq=${payload.seq} | recvCounts=${report.recvCounts}$metaSuffix")
+                    scope.launch(mainDispatcher) {
+                        onTestReportReceived(report)
                     }
                 }
                 return

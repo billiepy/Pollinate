@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.listentogether
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class ListenTogetherPayload(
@@ -16,7 +17,22 @@ data class ListenTogetherPayload(
     val t2: Long? = null,
     val t3: Long? = null,
     val sentCounts: Map<String, Int>? = null,
+    val report: TestReport? = null,
 ) {
+    data class TestReport(
+        val recvCounts: Map<String, Int> = emptyMap(),
+        val staleIgnored: Int = 0,
+        val screenOnRecv: Int = 0,
+        val screenOffRecv: Int = 0,
+        val latenciesMs: List<Long> = emptyList(),
+        val heartbeatDriftsMs: List<Long> = emptyList(),
+        val hardSeeksAfterPlay: Int = 0,
+        val resumedAfter45sPause: Boolean = false,
+        val notifMode: String? = null,
+        val jamServiceRunning: Boolean? = null,
+        val batteryOptIgnored: Boolean? = null,
+    )
+
     fun toJson(): String {
         val json = JSONObject()
         json.put("v", v)
@@ -39,6 +55,26 @@ data class ListenTogetherPayload(
                 sentCounts?.forEach { (k, count) -> countsObj.put(k, count) }
                 json.put("sentCounts", countsObj)
             }
+            TYPE_TEST_REPORT -> {
+                json.put("seq", seq)
+                json.put("sentAtMs", sentAtMs)
+                val r = report ?: TestReport()
+                val reportObj = JSONObject()
+                val recvObj = JSONObject()
+                r.recvCounts.forEach { (k, count) -> recvObj.put(k, count) }
+                reportObj.put("recvCounts", recvObj)
+                reportObj.put("staleIgnored", r.staleIgnored)
+                reportObj.put("screenOnRecv", r.screenOnRecv)
+                reportObj.put("screenOffRecv", r.screenOffRecv)
+                reportObj.put("latenciesMs", JSONArray().apply { r.latenciesMs.forEach { put(it) } })
+                reportObj.put("heartbeatDriftsMs", JSONArray().apply { r.heartbeatDriftsMs.forEach { put(it) } })
+                reportObj.put("hardSeeksAfterPlay", r.hardSeeksAfterPlay)
+                reportObj.put("resumedAfter45sPause", r.resumedAfter45sPause)
+                if (r.notifMode != null) reportObj.put("notifMode", r.notifMode)
+                if (r.jamServiceRunning != null) reportObj.put("jamServiceRunning", r.jamServiceRunning)
+                if (r.batteryOptIgnored != null) reportObj.put("batteryOptIgnored", r.batteryOptIgnored)
+                json.put("report", reportObj)
+            }
             else -> {
                 json.put("seq", seq)
                 json.put("trackId", trackId)
@@ -55,6 +91,7 @@ data class ListenTogetherPayload(
         const val TYPE_PING = "PING"
         const val TYPE_PONG = "PONG"
         const val TYPE_TEST_END = "TEST_END"
+        const val TYPE_TEST_REPORT = "TEST_REPORT"
 
         fun ping(id: String, t1: Long): ListenTogetherPayload = ListenTogetherPayload(
             type = TYPE_PING,
@@ -77,6 +114,23 @@ data class ListenTogetherPayload(
                 type = TYPE_TEST_END,
                 sentCounts = sentCounts,
             )
+
+        fun testReport(seq: Long, sentAtMs: Long, report: TestReport): ListenTogetherPayload =
+            ListenTogetherPayload(
+                seq = seq,
+                sentAtMs = sentAtMs,
+                type = TYPE_TEST_REPORT,
+                report = report,
+            )
+
+        private fun JSONArray?.toLongList(): List<Long> {
+            if (this == null) return emptyList()
+            val list = ArrayList<Long>(length())
+            for (i in 0 until length()) {
+                list.add(optLong(i, 0L))
+            }
+            return list
+        }
 
         fun fromJson(jsonStr: String): ListenTogetherPayload? {
             return try {
@@ -113,6 +167,38 @@ data class ListenTogetherPayload(
                             sentAtMs = json.optLong("sentAtMs", 0L),
                             type = TYPE_TEST_END,
                             sentCounts = counts,
+                        )
+                    }
+                    TYPE_TEST_REPORT -> {
+                        val rObj = json.optJSONObject("report")
+                        val recvCounts = mutableMapOf<String, Int>()
+                        val rcObj = rObj?.optJSONObject("recvCounts")
+                        if (rcObj != null) {
+                            val keys = rcObj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                recvCounts[k] = rcObj.optInt(k, 0)
+                            }
+                        }
+                        val report = TestReport(
+                            recvCounts = recvCounts,
+                            staleIgnored = rObj?.optInt("staleIgnored", 0) ?: 0,
+                            screenOnRecv = rObj?.optInt("screenOnRecv", 0) ?: 0,
+                            screenOffRecv = rObj?.optInt("screenOffRecv", 0) ?: 0,
+                            latenciesMs = rObj?.optJSONArray("latenciesMs").toLongList(),
+                            heartbeatDriftsMs = rObj?.optJSONArray("heartbeatDriftsMs").toLongList(),
+                            hardSeeksAfterPlay = rObj?.optInt("hardSeeksAfterPlay", 0) ?: 0,
+                            resumedAfter45sPause = rObj?.optBoolean("resumedAfter45sPause", false) ?: false,
+                            notifMode = if (rObj?.has("notifMode") == true) rObj.optString("notifMode") else null,
+                            jamServiceRunning = if (rObj?.has("jamServiceRunning") == true) rObj.optBoolean("jamServiceRunning") else null,
+                            batteryOptIgnored = if (rObj?.has("batteryOptIgnored") == true) rObj.optBoolean("batteryOptIgnored") else null,
+                        )
+                        ListenTogetherPayload(
+                            v = json.optInt("v", 1),
+                            seq = json.optLong("seq", 0L),
+                            sentAtMs = json.optLong("sentAtMs", 0L),
+                            type = TYPE_TEST_REPORT,
+                            report = report,
                         )
                     }
                     else -> ListenTogetherPayload(

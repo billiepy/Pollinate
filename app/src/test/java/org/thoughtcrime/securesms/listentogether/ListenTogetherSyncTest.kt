@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -659,6 +660,100 @@ class ListenTogetherSyncTest {
 
             phoneA.shutdown()
             phoneB.shutdown()
+        }
+    }
+
+    @Test
+    fun scenario8_testEndTriggersTestReportAndPeerHeard() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        scope.runTest {
+            val rng = Random(801L)
+            val transport = FakeTransport(
+                scope = scope,
+                random = rng,
+                forceNoDrop = true,
+                forceDelay35sOnPredicate = { _, _ -> false },
+            )
+            var controllerReport: ListenTogetherPayload.TestReport? = null
+            var controllerEnded = false
+            var receiverEnded = false
+            var peerAHeardCount = 0
+            var peerBHeardCount = 0
+
+            val playerA = FakePlayer(nowElapsed = { scope.testScheduler.currentTime })
+            val playerB = FakePlayer(nowElapsed = { scope.testScheduler.currentTime })
+            lateinit var engineA: ListenTogetherSyncEngine
+            lateinit var engineB: ListenTogetherSyncEngine
+
+            engineA = ListenTogetherSyncEngine(
+                scope = scope,
+                ioDispatcher = dispatcher,
+                mainDispatcher = dispatcher,
+                clockNowMs = { 1_700_000_000_000L + scope.testScheduler.currentTime },
+                elapsedRealtimeMs = { scope.testScheduler.currentTime },
+                resyncClock = { true },
+                getSenderId = { "A" },
+                getTrackId = { "track_8" },
+                canSend = { true },
+                sendTransport = { payload ->
+                    scope.launch {
+                        kotlinx.coroutines.delay(150L)
+                        engineB.onEventReceived("A", payload)
+                    }
+                },
+                onLog = { },
+                onPeerHeard = { peerAHeardCount++ },
+                onControllerTestEnd = { _, _ -> controllerEnded = true },
+                onTestReportReceived = { report -> controllerReport = report },
+            )
+            engineB = ListenTogetherSyncEngine(
+                scope = scope,
+                ioDispatcher = dispatcher,
+                mainDispatcher = dispatcher,
+                clockNowMs = { 1_700_000_000_000L + scope.testScheduler.currentTime },
+                elapsedRealtimeMs = { scope.testScheduler.currentTime },
+                resyncClock = { true },
+                getSenderId = { "B" },
+                getTrackId = { "track_8" },
+                canSend = { true },
+                sendTransport = { payload ->
+                    scope.launch {
+                        kotlinx.coroutines.delay(150L)
+                        engineA.onEventReceived("B", payload)
+                    }
+                },
+                onLog = { },
+                onPeerHeard = { peerBHeardCount++ },
+                onTestEnd = { _, _ -> receiverEnded = true },
+                getReceiverDeviceInfo = { Triple("Slow", true, true) },
+            )
+
+            engineA.attachPlayer(playerA)
+            engineB.attachPlayer(playerB)
+
+            playerA.play()
+            engineA.onUserPlay(0L)
+            advanceTimeBy(1_000L)
+            runCurrent()
+
+            engineA.sendTestEnd()
+            advanceTimeBy(2_000L)
+            runCurrent()
+
+            assertTrue("Controller should get onControllerTestEnd", controllerEnded)
+            assertTrue("Receiver should get onTestEnd", receiverEnded)
+            assertNotNull("Controller must receive TEST_REPORT from receiver", controllerReport)
+            assertEquals(1, controllerReport?.recvCounts?.get("PLAY"))
+            assertEquals(1, controllerReport?.latenciesMs?.size)
+            assertEquals("Slow", controllerReport?.notifMode)
+            assertEquals(true, controllerReport?.jamServiceRunning)
+            assertEquals(true, controllerReport?.batteryOptIgnored)
+            assertTrue("Controller peerHeard should increment on TEST_REPORT", peerAHeardCount >= 1)
+            assertTrue("Receiver peerHeard should increment on PLAY and TEST_END", peerBHeardCount >= 2)
+
+            engineA.detachPlayer(playerA)
+            engineB.detachPlayer(playerB)
         }
     }
 }

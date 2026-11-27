@@ -56,4 +56,24 @@ class ListenTogetherPayloadTest {
         val parsed = ListenTogetherPayload.fromJson(end.toJson())
         assertEquals(end, parsed)
     }
+
+    @Test
+    fun testReportJsonRoundTrip() {
+        val report = ListenTogetherPayload.TestReport(
+            recvCounts = mapOf("PLAY" to 11, "PAUSE" to 10, "SEEK" to 5, "HEARTBEAT" to 3),
+            staleIgnored = 1,
+            screenOnRecv = 20,
+            screenOffRecv = 9,
+            latenciesMs = listOf(120L, 250L, 480L),
+            heartbeatDriftsMs = listOf(45L, 90L),
+            hardSeeksAfterPlay = 2,
+            resumedAfter45sPause = true,
+            notifMode = "Slow",
+            jamServiceRunning = true,
+            batteryOptIgnored = false,
+        )
+        val payload = ListenTogetherPayload.testReport(seq = 100L, sentAtMs = 1_700_000_010_000L, report = report)
+        val parsed = ListenTogetherPayload.fromJson(payload.toJson())
+        assertEquals(payload, parsed)
+    }
 }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import network.loki.messenger.BuildConfig
 import network.loki.messenger.R
 import org.session.libsession.utilities.Address
@@ -147,8 +149,11 @@ class ListenTogetherActivity : FullComposeScreenLockActivity() {
         }
 
         val summary by ListenTogetherManager.summary.collectAsState()
+        val summaryFastModeWarning by ListenTogetherManager.summaryFastModeWarning.collectAsState()
+        val peerStatus by ListenTogetherManager.peerStatus.collectAsState()
         val testRunning by ListenTogetherManager.testRunning.collectAsState()
         val testStatus by ListenTogetherManager.testStatus.collectAsState()
+        val uiScope = rememberCoroutineScope()
         var livePosMs by remember { mutableLongStateOf(0L) }
 
         LaunchedEffect(exoPlayer) {
@@ -174,6 +179,28 @@ class ListenTogetherActivity : FullComposeScreenLockActivity() {
                     .padding(LocalDimensions.current.spacing),
                 verticalArrangement = Arrangement.spacedBy(LocalDimensions.current.smallSpacing)
             ) {
+                val peerText = if (peerStatus.reachable) {
+                    val rttPart = peerStatus.rttMs?.toString() ?: "--"
+                    val agoPart = peerStatus.lastHeardSecondsAgo ?: 0L
+                    "Peer: reachable (RTT $rttPart ms, last heard $agoPart s ago)"
+                } else {
+                    "Peer: NOT reachable"
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = LocalColors.current.backgroundSecondary)
+                ) {
+                    Text(
+                        text = peerText,
+                        style = LocalType.current.small.bold(),
+                        color = if (peerStatus.reachable) LocalColors.current.accentText else LocalColors.current.danger,
+                        modifier = Modifier.padding(
+                            horizontal = LocalDimensions.current.smallSpacing,
+                            vertical = 6.dp,
+                        ),
+                    )
+                }
+
                 // Live player position in ms (updated every 100ms)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -341,7 +368,7 @@ class ListenTogetherActivity : FullComposeScreenLockActivity() {
                                         ListenTogetherManager.runTestScript()
                                     }
                                 },
-                                enabled = trackId != null && durationMs > 0 || testRunning,
+                                enabled = (trackId != null && durationMs > 0 && peerStatus.reachable) || testRunning,
                                 colors = if (testRunning) {
                                     ButtonDefaults.buttonColors(containerColor = LocalColors.current.danger)
                                 } else {
@@ -389,6 +416,14 @@ class ListenTogetherActivity : FullComposeScreenLockActivity() {
                                 }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
+                            if (summaryFastModeWarning) {
+                                Text(
+                                    text = "WARNING: Session notification mode is Fast (FCM push). Switch to Slow for Listen Together.",
+                                    style = LocalType.current.small.bold(),
+                                    color = LocalColors.current.danger,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
                             Text(
                                 text = summaryText,
                                 style = LocalType.current.extraSmall.monospace(),
@@ -424,9 +459,12 @@ class ListenTogetherActivity : FullComposeScreenLockActivity() {
                             )
                             Button(
                                 onClick = {
-                                    val joined = logs.joinToString("\n")
-                                    clipboardManager.setText(AnnotatedString(joined))
-                                    Toast.makeText(context, "Copied logs to clipboard", Toast.LENGTH_SHORT).show()
+                                    uiScope.launch {
+                                        val fullLogs = ListenTogetherManager.readLogFile(context)
+                                            .ifEmpty { logs.joinToString("\n") }
+                                        clipboardManager.setText(AnnotatedString(fullLogs))
+                                        Toast.makeText(context, "Copied logs to clipboard", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             ) {
                                 Text("Copy")

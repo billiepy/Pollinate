@@ -85,6 +85,9 @@ abstract class BasePoller<T>(
                 }.onSuccess { numConsecutiveFailures = 0 }
                     .onFailure {
                         if (it is PollerCancelledException) {
+                            if (debugLabel == "MainPoller") {
+                                ListenTogetherManager.setPollerRunning(false)
+                            }
                             log("Polling cancelled", it)
                             throw it
                         }
@@ -104,6 +107,9 @@ abstract class BasePoller<T>(
     private class PollerCancelledException : CancellationException("Poller is cancelled")
 
     fun cancel() {
+        if (debugLabel == "MainPoller") {
+            ListenTogetherManager.setPollerRunning(false)
+        }
         scope.cancel(PollerCancelledException())
     }
 
@@ -116,6 +122,9 @@ abstract class BasePoller<T>(
                     if (visibleOrJam) {
                         true
                     } else {
+                        if (debugLabel == "MainPoller") {
+                            ListenTogetherManager.setPollerRunning(false)
+                        }
                         log("Polling paused - app in background")
                         false
                     }
@@ -124,12 +133,19 @@ abstract class BasePoller<T>(
                     if (hasNetwork) {
                         true
                     } else {
+                        if (debugLabel == "MainPoller") {
+                            ListenTogetherManager.setPollerRunning(false)
+                        }
                         log("Polling paused - no network connectivity")
                         false
                     }
                 },
                 { _, _ -> }
             ).first()
+
+            if (debugLabel == "MainPoller") {
+                ListenTogetherManager.setPollerRunning(true)
+            }
 
             // At this point, the criteria for routine poll are all satisfied.
 
@@ -195,6 +211,9 @@ abstract class BasePoller<T>(
         }
 
         if (result.isSuccess) {
+            if (debugLabel == "MainPoller") {
+                ListenTogetherManager.recordSuccessfulPoll()
+            }
             log("$reason polling succeeded")
         } else if (result.exceptionOrNull() !is CancellationException) {
             logE("$reason polling failed", result.exceptionOrNull())
