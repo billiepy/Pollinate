@@ -20,14 +20,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -172,8 +174,10 @@ fun ChatScreen(
     }
     val chatBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
 
+    val density = LocalDensity.current
     var inputBarHeightPx by remember { mutableStateOf(0) }
-    val inputBarHeightDp = with(LocalDensity.current) { inputBarHeightPx.toDp() }
+    val inputBarHeightDp = with(density) { inputBarHeightPx.toDp() }
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     val lastSentMessageId = remember(messages) {
         messages.lastOrNull { it.isFromMe }?.id
@@ -208,6 +212,15 @@ fun ChatScreen(
         val targetIndex = (messages.size + if (conversation?.isTyping == true) 1 else 0) - 1
         if (targetIndex >= 0) {
             listState.animateScrollToItem(targetIndex)
+        }
+    }
+
+    LaunchedEffect(isImeVisible, inputBarHeightPx) {
+        if (isImeVisible) {
+            val targetIndex = (messages.size + if (conversation?.isTyping == true) 1 else 0) - 1
+            if (targetIndex >= 0) {
+                listState.scrollToItem(targetIndex)
+            }
         }
     }
 
@@ -1143,8 +1156,7 @@ private fun ChatInputArea(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(horizontal = BAR_GUTTER, vertical = 10.dp),
     ) {
         ComposerAttachGlassMenu(

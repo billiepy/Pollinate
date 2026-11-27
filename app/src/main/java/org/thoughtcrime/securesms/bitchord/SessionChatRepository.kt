@@ -78,6 +78,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
@@ -117,6 +118,7 @@ class SessionChatRepository @Inject constructor(
     private val dummyReactions = MutableStateFlow<Map<String, MessageReaction>>(emptyMap())
     private val dummySavedIds = MutableStateFlow<Set<String>>(emptySet())
     private val dummyDisappearing = MutableStateFlow<Map<String, Pair<DisappearingMode, DisappearingDuration>>>(emptyMap())
+    private val localMessageSequence = AtomicLong(0L)
 
     private val typingThreadsFlow: Flow<Set<Long>> = typingStatusRepository
         .typingThreads
@@ -223,7 +225,7 @@ class SessionChatRepository @Inject constructor(
                     if (it.isLocalNumber) context.getString(R.string.noteToSelf) else it.displayName()
                 } ?: addr.accountId.hexString.take(12)
                 mapped.add(
-                    System.currentTimeMillis() to Conversation(
+                    clock.currentTimeMillis() to Conversation(
                         id = addr.address,
                         name = name,
                         avatarSeed = addr.address,
@@ -303,7 +305,18 @@ class SessionChatRepository @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeMessages(conversationId: String): Flow<List<Message>> {
         val conversable = tryParseConversable(conversationId)
-            ?: return dummyMessages.map { it[conversationId].orEmpty() }
+            ?: return combine(
+                dummyMessages,
+                dummyReactions,
+                dummySavedIds,
+            ) { dummiesByConvo, reactions, savedIds ->
+                val merged = mergeMessagesSorted(emptyList(), dummiesByConvo[conversationId].orEmpty())
+                assignHeadersAndLocalState(
+                    messages = merged,
+                    reactions = reactions,
+                    savedIds = savedIds,
+                )
+            }.flowOn(Dispatchers.Default)
 
         val dbChangeTrigger = loginStateRepository.flowWithLoggedInState {
             merge(
@@ -325,13 +338,47 @@ class SessionChatRepository @Inject constructor(
         ) { _, dummiesByConvo, reactions, savedIds ->
             val realMessages = readSessionMessages(conversable, conversationId)
             val appendedDummies = dummiesByConvo[conversationId].orEmpty()
-            (realMessages + appendedDummies).map { msg ->
-                msg.copy(
-                    reaction = reactions[msg.id] ?: msg.reaction,
-                    isSaved = msg.id in savedIds || msg.isSaved,
-                )
-            }
+            val merged = mergeMessagesSorted(realMessages, appendedDummies)
+            assignHeadersAndLocalState(
+                messages = merged,
+                reactions = reactions,
+                savedIds = savedIds,
+            )
         }.flowOn(Dispatchers.Default)
+    }
+
+    private fun assignHeadersAndLocalState(
+        messages: List<Message>,
+        reactions: Map<String, MessageReaction>,
+        savedIds: Set<String>,
+    ): List<Message> {
+        if (messages.isEmpty()) return emptyList()
+        val nowMs = clock.currentTimeMillis()
+        var lastDayKey = -1
+        var lastHeaderTimestamp = 0L
+
+        return messages.map { msg ->
+            val ts = msg.timestampMs
+            val (dayLabel, timestampLabel) = if (ts > 0L) {
+                val dayKey = calendarDayKey(ts)
+                val dayChanged = dayKey != lastDayKey
+                val timeGap = lastHeaderTimestamp == 0L || (ts - lastHeaderTimestamp) > MESSAGE_HEADER_GAP_MS
+                val computedDay = if (dayChanged) formatDayLabel(ts, nowMs) else null
+                val computedTime = if (dayChanged || timeGap) formatTimeLabel(ts) else null
+                if (dayChanged) lastDayKey = dayKey
+                if (dayChanged || timeGap) lastHeaderTimestamp = ts
+                computedDay to computedTime
+            } else {
+                msg.dayLabel to msg.timestampLabel
+            }
+
+            msg.copy(
+                dayLabel = dayLabel,
+                timestampLabel = timestampLabel,
+                reaction = reactions[msg.id] ?: msg.reaction,
+                isSaved = msg.id in savedIds || msg.isSaved,
+            )
+        }
     }
 
     private fun readSessionMessages(
@@ -343,8 +390,6 @@ class SessionChatRepository @Inject constructor(
         val myName = context.getString(R.string.you)
 
         val result = ArrayList<Message>()
-        var lastDayKey = -1
-        var lastHeaderTimestamp = 0L
 
         mmsSmsDatabase.getConversation(threadId, false).use { cursor ->
             val reader = mmsSmsDatabase.readerFor(cursor)
@@ -356,15 +401,6 @@ class SessionChatRepository @Inject constructor(
                     record.body.isNotBlank()
                 ) {
                     val sentTs = record.dateSent
-                    val dayKey = calendarDayKey(sentTs)
-                    val dayChanged = dayKey != lastDayKey
-                    val timeGap = lastHeaderTimestamp == 0L || (sentTs - lastHeaderTimestamp) > MESSAGE_HEADER_GAP_MS
-
-                    val dayLabel = if (dayChanged) formatDayLabel(sentTs) else null
-                    val timestampLabel = if (dayChanged || timeGap) formatTimeLabel(sentTs) else null
-
-                    if (dayChanged) lastDayKey = dayKey
-                    if (dayChanged || timeGap) lastHeaderTimestamp = sentTs
 
                     val senderName = if (record.isOutgoing) {
                         myName
@@ -390,8 +426,7 @@ class SessionChatRepository @Inject constructor(
                             senderName = senderName,
                             isFromMe = record.isOutgoing,
                             type = MessageType.Text(record.body),
-                            dayLabel = dayLabel,
-                            timestampLabel = timestampLabel,
+                            timestampMs = sentTs,
                             deliveryStatus = status,
                         )
                     )
@@ -505,7 +540,7 @@ class SessionChatRepository @Inject constructor(
                     }
                     priority = PRIORITY_VISIBLE
                     if (createdEpochSeconds <= 0L) {
-                        createdEpochSeconds = System.currentTimeMillis() / 1000L
+                        createdEpochSeconds = clock.currentTimeMillis() / 1000L
                     }
                 }
                 if (priority == PRIORITY_HIDDEN) {
@@ -537,13 +572,15 @@ class SessionChatRepository @Inject constructor(
         type: MessageType,
         replyTo: MessageReply?,
     ) {
-        val now = System.currentTimeMillis()
+        val now = clock.currentTimeMillis()
+        val seq = localMessageSequence.incrementAndGet()
         val msg = Message(
-            id = "dummy:${now}:${System.nanoTime()}",
+            id = "dummy:${now}:${seq}",
             conversationId = conversationId,
             senderName = context.getString(R.string.you),
             isFromMe = true,
             type = type,
+            timestampMs = now,
             timestampLabel = formatTimeLabel(now),
             replyTo = replyTo,
             deliveryStatus = DeliveryStatus.SENT,
@@ -822,7 +859,7 @@ class SessionChatRepository @Inject constructor(
 
     override suspend fun createGroup(name: String, members: List<String>): String {
         val clean = name.trim().ifBlank { "New Group" }
-        val id = "dummy-group:${System.currentTimeMillis()}"
+        val id = "dummy-group:${clock.currentTimeMillis()}"
         dummyConversations.update { current ->
             current + (id to Conversation(
                 id = id,
@@ -909,24 +946,71 @@ class SessionChatRepository @Inject constructor(
         return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
     }
 
-    private fun formatDayLabel(timestampMs: Long): String {
-        val now = Calendar.getInstance()
+    private fun formatDayLabel(timestampMs: Long, nowMs: Long = clock.currentTimeMillis()): String {
+        val now = Calendar.getInstance().apply { timeInMillis = nowMs }
         val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
-        val sameYear = now.get(Calendar.YEAR) == target.get(Calendar.YEAR)
-        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR)
+        val yesterday = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
         return when {
-            sameYear && dayDiff == 0 -> "Today"
-            sameYear && dayDiff == 1 -> "Yesterday"
+            now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR) -> "Today"
+            yesterday.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+                yesterday.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR) -> "Yesterday"
             else -> SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(timestampMs))
         }
     }
 
     private fun formatTimeLabel(timestampMs: Long): String {
-        return DateFormat.getTimeFormat(context).format(Date(timestampMs))
+        return runCatching { DateFormat.getTimeFormat(context).format(Date(timestampMs)) }
+            .getOrElse { SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestampMs)) }
     }
+
+    private data class IndexedMessage(
+        val message: Message,
+        val isLocal: Boolean,
+        val originalIndex: Int,
+    )
 
     companion object {
         private const val TAG = "SessionChatRepository"
         private const val MESSAGE_HEADER_GAP_MS = 15 * 60 * 1000L
+
+        /**
+         * Merges Session DB messages and locally created non-Session messages sorted by
+         * SnodeClock timestamp, with a stable tie-break (Session messages before local ones
+         * at the exact same timestamp, preserving each source's original order).
+         */
+        internal fun mergeMessagesSorted(
+            realMessages: List<Message>,
+            localMessages: List<Message>,
+        ): List<Message> {
+            if (localMessages.isEmpty()) {
+                return realMessages.withIndex()
+                    .sortedWith(compareBy<IndexedValue<Message>> { it.value.timestampMs }.thenBy { it.index })
+                    .map { it.value }
+            }
+            if (realMessages.isEmpty()) {
+                return localMessages.withIndex()
+                    .sortedWith(compareBy<IndexedValue<Message>> { it.value.timestampMs }.thenBy { it.index })
+                    .map { it.value }
+            }
+
+            val combined = ArrayList<IndexedMessage>(realMessages.size + localMessages.size)
+            realMessages.forEachIndexed { idx, msg ->
+                combined.add(IndexedMessage(message = msg, isLocal = false, originalIndex = idx))
+            }
+            localMessages.forEachIndexed { idx, msg ->
+                combined.add(IndexedMessage(message = msg, isLocal = true, originalIndex = idx))
+            }
+            return combined
+                .sortedWith(
+                    compareBy<IndexedMessage> { it.message.timestampMs }
+                        .thenBy { it.isLocal }
+                        .thenBy { it.originalIndex }
+                )
+                .map { it.message }
+        }
     }
 }

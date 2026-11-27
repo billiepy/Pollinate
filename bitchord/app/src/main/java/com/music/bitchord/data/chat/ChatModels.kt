@@ -177,6 +177,7 @@ data class Message(
     val senderName: String,
     val isFromMe: Boolean,
     val type: MessageType,
+    val timestampMs: Long = 0L,
     val dayLabel: String? = null,
     val timestampLabel: String? = null,
     val replyTo: MessageReply? = null,
