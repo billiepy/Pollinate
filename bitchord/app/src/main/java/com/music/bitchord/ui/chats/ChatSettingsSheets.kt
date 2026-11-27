@@ -17,6 +17,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -73,7 +82,7 @@ enum class ChatSettingsDestination {
 
 /**
  * Profile Card at the top of the merged Settings screen:
- * photo, name, Account ID (tap to copy), and QR button.
+ * photo, name, Account ID (tap to copy), Edit Profile, and QR button.
  */
 @Composable
 fun ProfileSettingsCard(
@@ -81,6 +90,8 @@ fun ProfileSettingsCard(
     account: Account?,
     accountId: String,
     displayNameOverride: String? = null,
+    avatarModel: Any? = null,
+    onEditProfile: () -> Unit = {},
     onShowQr: () -> Unit,
     onCopyId: () -> Unit,
 ) {
@@ -88,8 +99,9 @@ fun ProfileSettingsCard(
     val displayName = displayNameOverride?.takeIf { it.isNotBlank() }
         ?: account?.name?.takeIf { it.isNotBlank() }
         ?: savedDisplayName.takeIf { it.isNotBlank() }
-        ?: if (signedIn) "BitChord Listener" else "BitChord Listener"
+        ?: "BitChord Listener"
     val blue = imessageBlue()
+    val photoModel = avatarModel ?: account?.thumbnailUrl
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -98,12 +110,12 @@ fun ProfileSettingsCard(
             .padding(horizontal = GROUP_INSET)
             .clip(GroupShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onCopyId)
+            .clickable(onClick = onEditProfile)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        if (account?.thumbnailUrl != null) {
+        if (photoModel != null) {
             AsyncImage(
-                model = account.thumbnailUrl,
+                model = photoModel,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -134,9 +146,28 @@ fun ProfileSettingsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onCopyId),
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(onClick = onEditProfile),
+        ) {
+            Icon(
+                imageVector = SfIcons.Compose,
+                contentDescription = "Edit Profile",
+                tint = blue,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -155,6 +186,77 @@ fun ProfileSettingsCard(
     }
 }
 
+@Composable
+fun EditProfileDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSaveName: (String) -> Unit,
+    onEditPhotoInSession: () -> Unit,
+) {
+    var nameText by remember(initialName) { mutableStateOf(initialName) }
+    val blue = imessageBlue()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Profile") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    singleLine = true,
+                    label = { Text("Display name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                            onDismiss()
+                            onEditPhotoInSession()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Icon(
+                        imageVector = SfIcons.Camera,
+                        contentDescription = null,
+                        tint = blue,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Change or Remove Profile Photo",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = nameText.trim().isNotEmpty(),
+                onClick = {
+                    val trimmed = nameText.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onSaveName(trimmed)
+                    }
+                    onDismiss()
+                },
+            ) {
+                Text("Save", color = blue)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
 /**
  * Chat section in the merged Settings screen:
  * Notifications, Privacy, Conversations, Blocked Contacts, Recovery Password, Onion Path.
@@ -162,12 +264,18 @@ fun ProfileSettingsCard(
 @Composable
 fun MergedChatSettingsSection(
     blockedCount: Int,
+    settings: ChatSettingsState = ChatSettingsState(),
     onOpenDestination: (ChatSettingsDestination) -> Unit,
 ) {
     SettingsGroup(header = "Chat") {
         SettingsRow(
             icon = SfIcons.Bell,
             title = "Notifications",
+            value = when {
+                !settings.notificationsEnabled -> "Off"
+                settings.fastModeNotifications -> "Instant"
+                else -> "Standard"
+            },
             onClick = { onOpenDestination(ChatSettingsDestination.NOTIFICATIONS) },
         )
         RowDivider()
@@ -199,7 +307,7 @@ fun MergedChatSettingsSection(
         SettingsRow(
             icon = SfIcons.Network,
             title = "Onion Path",
-            value = "3 hops",
+            value = settings.onionPathStatusLabel,
             onClick = { onOpenDestination(ChatSettingsDestination.ONION_PATH) },
         )
     }
@@ -242,6 +350,7 @@ fun AccountQrDialog(
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val blue = imessageBlue()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -258,7 +367,7 @@ fun AccountQrDialog(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 QrCode(
-                    content = "bitchord://id/$accountId",
+                    content = accountId,
                     size = 190.dp,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -268,6 +377,15 @@ fun AccountQrDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (ChatBackend.settingsNavigator != null) {
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = {
+                        onDismiss()
+                        ChatBackend.settingsNavigator?.openQrScanner(context)
+                    }) {
+                        Text("Open Full QR / Scanner", color = blue)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -391,6 +509,7 @@ fun ChatSettingsSubSheet(
                 }
 
                 ChatSettingsDestination.PRIVACY -> {
+                    val context = LocalContext.current
                     SettingsGroup(topSpacing = 0.dp) {
                         SettingsRow(
                             icon = SfIcons.CheckCircleFill,
@@ -445,10 +564,48 @@ fun ChatSettingsSubSheet(
                                 }
                             },
                         )
+                        RowDivider()
+                        SettingsRow(
+                            icon = SfIcons.Lock,
+                            title = "Screen Lock",
+                            subtitle = if (settings.screenLockAvailable) null else "Set a device PIN or biometric lock first",
+                            enabled = settings.screenLockAvailable,
+                            trailing = {
+                                IosSwitch(
+                                    checked = settings.screenLock && settings.screenLockAvailable,
+                                    enabled = settings.screenLockAvailable,
+                                    onCheckedChange = { v ->
+                                        if (settings.screenLockAvailable) {
+                                            scope.launch { chatRepo.updateSettings { it.copy(screenLock = v) } }
+                                        }
+                                    },
+                                )
+                            },
+                            onClick = {
+                                if (settings.screenLockAvailable) {
+                                    scope.launch {
+                                        chatRepo.updateSettings { it.copy(screenLock = !it.screenLock) }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                    if (ChatBackend.settingsNavigator != null) {
+                        SettingsGroup {
+                            SettingsRow(
+                                icon = SfIcons.Settings,
+                                title = "More Privacy Settings",
+                                onClick = {
+                                    onDismiss()
+                                    ChatBackend.settingsNavigator?.openPrivacy(context)
+                                },
+                            )
+                        }
                     }
                 }
 
                 ChatSettingsDestination.CONVERSATIONS -> {
+                    val context = LocalContext.current
                     SettingsGroup(topSpacing = 0.dp) {
                         SettingsRow(
                             icon = SfIcons.SendUp,
@@ -485,10 +642,41 @@ fun ChatSettingsSubSheet(
                                 }
                             },
                         )
+                        RowDivider()
+                        SettingsRow(
+                            icon = SfIcons.DeleteSweep,
+                            title = "Trim Old Conversations",
+                            trailing = {
+                                IosSwitch(
+                                    checked = settings.trimThreads,
+                                    onCheckedChange = { v ->
+                                        scope.launch { chatRepo.updateSettings { it.copy(trimThreads = v) } }
+                                    },
+                                )
+                            },
+                            onClick = {
+                                scope.launch {
+                                    chatRepo.updateSettings { it.copy(trimThreads = !it.trimThreads) }
+                                }
+                            },
+                        )
+                    }
+                    if (ChatBackend.settingsNavigator != null) {
+                        SettingsGroup {
+                            SettingsRow(
+                                icon = SfIcons.Settings,
+                                title = "More Conversation Settings",
+                                onClick = {
+                                    onDismiss()
+                                    ChatBackend.settingsNavigator?.openConversations(context)
+                                },
+                            )
+                        }
                     }
                 }
 
                 ChatSettingsDestination.BLOCKED_CONTACTS -> {
+                    val context = LocalContext.current
                     if (blockedContacts.isEmpty()) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -522,6 +710,18 @@ fun ChatSettingsSubSheet(
                                     },
                                 )
                             }
+                        }
+                    }
+                    if (ChatBackend.settingsNavigator != null) {
+                        SettingsGroup {
+                            SettingsRow(
+                                icon = SfIcons.Block,
+                                title = "Manage Blocked Contacts in Session",
+                                onClick = {
+                                    onDismiss()
+                                    ChatBackend.settingsNavigator?.openBlockedContacts(context)
+                                },
+                            )
                         }
                     }
                 }
@@ -594,12 +794,22 @@ fun ChatSettingsSubSheet(
                 }
 
                 ChatSettingsDestination.HELP -> {
+                    val context = LocalContext.current
                     SettingsGroup(topSpacing = 0.dp) {
                         SettingsRow(icon = SfIcons.Info, title = "Version", value = appVersion)
                         RowDivider()
                         SettingsRow(icon = SfIcons.Help, title = "FAQ & Support", value = "bitchord.in")
                         RowDivider()
-                        SettingsRow(icon = SfIcons.Notes, title = "Debug Log", value = "Ready")
+                        SettingsRow(
+                            icon = SfIcons.Notes,
+                            title = "Session Help & Debug Logs",
+                            onClick = {
+                                ChatBackend.settingsNavigator?.let { nav ->
+                                    onDismiss()
+                                    nav.openHelp(context)
+                                }
+                            },
+                        )
                     }
                 }
             }

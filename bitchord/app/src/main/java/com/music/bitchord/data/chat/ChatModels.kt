@@ -80,13 +80,20 @@ enum class NotificationLevel(val label: String) {
 data class ChatSettingsState(
     val displayName: String? = null,
     val myAccountId: String = "05a8f39e4c7b120d9a3e8f61b4c2d07e1f9a2b3c4d5e6f708192a3b4c5d6e71c",
+    val avatarModel: Any? = null,
     val notificationsEnabled: Boolean = true,
+    val fastModeNotifications: Boolean = true,
     val messagePreviews: Boolean = true,
     val readReceipts: Boolean = true,
     val typingIndicators: Boolean = true,
     val linkPreviews: Boolean = true,
+    val screenLock: Boolean = false,
+    val screenLockAvailable: Boolean = true,
     val enterToSend: Boolean = false,
     val autoplayAudio: Boolean = true,
+    val trimThreads: Boolean = false,
+    val onionPathHops: Int = 3,
+    val onionPathStatusLabel: String = "3 hops",
     val recoveryPhrase: String = "velvet echo prism lantern chord quartz ember velvet orbit pulse nylon cedar",
 )
 
@@ -233,6 +240,8 @@ interface ChatRepository {
     suspend fun setNotificationLevel(conversationId: String, level: NotificationLevel)
     suspend fun clearMessages(conversationId: String)
     suspend fun leaveConversation(conversationId: String)
+    suspend fun updateDisplayName(name: String): Result<Unit> = Result.success(Unit)
+    suspend fun clearAccountData(clearNetwork: Boolean = false): Result<Unit> = Result.success(Unit)
 }
 
 /**
@@ -648,6 +657,18 @@ object DummyChatStore {
     )
 }
 
+interface SessionSettingsNavigator {
+    fun openProfilePhotoSettings(context: android.content.Context)
+    fun openQrScanner(context: android.content.Context)
+    fun openNotifications(context: android.content.Context)
+    fun openPrivacy(context: android.content.Context)
+    fun openConversations(context: android.content.Context)
+    fun openBlockedContacts(context: android.content.Context)
+    fun openRecoveryPassword(context: android.content.Context)
+    fun openOnionPath(context: android.content.Context)
+    fun openHelp(context: android.content.Context)
+}
+
 /**
  * Global chat backend binding so host apps (e.g. Session) can swap in a real
  * [ChatRepository] without altering BitChord's UI or ViewModels.
@@ -655,6 +676,9 @@ object DummyChatStore {
 object ChatBackend {
     @Volatile
     var repository: ChatRepository = FakeChatRepository()
+
+    @Volatile
+    var settingsNavigator: SessionSettingsNavigator? = null
 }
 
 /**

@@ -161,6 +161,10 @@ class SessionChatRepositoryOrderTest {
             clock = clock,
             proStatusManager = mockk(relaxed = true),
             typingStatusRepository = typingStatusRepository,
+            textSecurePreferences = mockk(relaxed = true),
+            preferenceStorage = mockk(relaxed = true),
+            pathManager = mockk(relaxed = true),
+            clearDataUtils = mockk(relaxed = true),
         )
 
         val convoId = "dummy-direct:test"

@@ -139,6 +139,7 @@ import com.music.bitchord.data.chat.ChatSettingsState
 import com.music.bitchord.ui.chats.AccountQrDialog
 import com.music.bitchord.ui.chats.ChatSettingsDestination
 import com.music.bitchord.ui.chats.ChatSettingsSubSheet
+import com.music.bitchord.ui.chats.EditProfileDialog
 import com.music.bitchord.ui.chats.MergedAppSettingsSection
 import com.music.bitchord.ui.chats.MergedChatSettingsSection
 import com.music.bitchord.ui.chats.ProfileSettingsCard
@@ -441,6 +442,7 @@ fun SettingsScreen(
         chatConversations.filter { it.isBlocked }
     }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
     var activeChatSheet by remember { mutableStateOf<ChatSettingsDestination?>(null) }
     var confirmClearAllData by remember { mutableStateOf(false) }
 
@@ -501,6 +503,8 @@ fun SettingsScreen(
                     account = account,
                     accountId = chatSettings.myAccountId,
                     displayNameOverride = chatSettings.displayName,
+                    avatarModel = chatSettings.avatarModel,
+                    onEditProfile = { showEditProfileDialog = true },
                     onShowQr = { showQrDialog = true },
                     onCopyId = {
                         clipboard.setText(AnnotatedString(chatSettings.myAccountId))
@@ -510,7 +514,19 @@ fun SettingsScreen(
 
                 MergedChatSettingsSection(
                     blockedCount = blockedContacts.size,
-                    onOpenDestination = { activeChatSheet = it },
+                    settings = chatSettings,
+                    onOpenDestination = { dest ->
+                        val nav = ChatBackend.settingsNavigator
+                        when (dest) {
+                            ChatSettingsDestination.NOTIFICATIONS ->
+                                nav?.openNotifications(context) ?: run { activeChatSheet = dest }
+                            ChatSettingsDestination.RECOVERY_PASSWORD ->
+                                nav?.openRecoveryPassword(context) ?: run { activeChatSheet = dest }
+                            ChatSettingsDestination.ONION_PATH ->
+                                nav?.openOnionPath(context) ?: run { activeChatSheet = dest }
+                            else -> activeChatSheet = dest
+                        }
+                    },
                 )
             }
 
@@ -2246,6 +2262,27 @@ fun SettingsScreen(
         )
     }
 
+    if (showEditProfileDialog) {
+        val currentName = chatSettings.displayName?.takeIf { it.isNotBlank() }
+            ?: account?.name?.takeIf { it.isNotBlank() }
+            ?: ""
+        EditProfileDialog(
+            initialName = currentName,
+            onDismiss = { showEditProfileDialog = false },
+            onSaveName = { updatedName ->
+                scrobbleScope.launch {
+                    val result = chatRepo.updateDisplayName(updatedName)
+                    if (result.isFailure) {
+                        Toast.makeText(context, "Could not update display name", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onEditPhotoInSession = {
+                ChatBackend.settingsNavigator?.openProfilePhotoSettings(context)
+            },
+        )
+    }
+
     ChatSettingsSubSheet(
         destination = activeChatSheet,
         settings = chatSettings,
@@ -2261,21 +2298,27 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmClearAllData = false },
             title = { Text("Clear Data") },
-            text = { Text("Clear all dummy conversations, messages, and cached audio?") },
+            text = { Text("Clear your Session account data on this device and cached audio, or only cached audio?") },
             confirmButton = {
+                TextButton(onClick = {
+                    confirmClearAllData = false
+                    AudioCache.clear {}
+                    scrobbleScope.launch {
+                        chatRepo.clearAccountData(clearNetwork = false)
+                    }
+                }) {
+                    Text("Clear Account & Cache", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = {
                     confirmClearAllData = false
                     scrobbleScope.launch { chatRepo.clearAllData() }
                     AudioCache.clear {
-                        Toast.makeText(context, "Data cleared", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Cached audio cleared", Toast.LENGTH_SHORT).show()
                     }
                 }) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearAllData = false }) {
-                    Text(stringResource(R.string.bc_cancel))
+                    Text("Audio Cache Only")
                 }
             },
         )

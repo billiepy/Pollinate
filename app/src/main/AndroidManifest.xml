@@ -105,22 +105,22 @@
 
         <activity
             android:name="org.thoughtcrime.securesms.onboarding.landing.LandingActivity"
-            android:theme="@style/Theme.Session.DayNight.FlatActionBar" />
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity
             android:name="org.thoughtcrime.securesms.onboarding.loadaccount.LoadAccountActivity"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Session.DayNight.FlatActionBar" />
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity
             android:name="org.thoughtcrime.securesms.onboarding.loading.LoadingActivity"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Session.DayNight.FlatActionBar" />
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity
             android:name="org.thoughtcrime.securesms.onboarding.pickname.PickDisplayNameActivity"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Session.DayNight.FlatActionBar" />
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity
             android:name="org.thoughtcrime.securesms.onboarding.messagenotifications.MessageNotificationsActivity"
-            android:theme="@style/Theme.Session.DayNight.FlatActionBar" />
+            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
         <activity
             android:name="org.thoughtcrime.securesms.home.HomeActivity"
             android:launchMode="singleTask"

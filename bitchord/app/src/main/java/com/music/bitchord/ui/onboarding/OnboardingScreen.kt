@@ -623,3 +623,40 @@ private val NotificationsPalettes = listOf(
     MeshPalette(listOf(Color(0xFF0A84FF), Color(0xFF5E5CE6), Color(0xFF32ADE6), Color(0xFF1C1C3A))),
     MeshPalette(listOf(Color(0xFF5E5CE6), Color(0xFF007AFF), Color(0xFF64D2FF), Color(0xFF2B1B66))),
 )
+
+@Composable
+fun BitChordGlassMeshBackground(
+    pageKey: Any,
+    useNotificationsPalette: Boolean = false,
+) {
+    val palette = cyclingMeshPalette(
+        if (useNotificationsPalette) NotificationsPalettes else WelcomeMeshPalettes,
+    )
+    MeshGradientBackground(
+        palette = palette,
+        trackKey = pageKey,
+        continuous = true,
+        driftMillis = 6_000,
+        colorFadeMillis = MESH_CYCLE_MILLIS,
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.08f),
+                    0.55f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.48f),
+                ),
+            ),
+    )
+}
+
+@Composable
+fun BitChordLogoMark(modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(Res.drawable.ic_logo),
+        contentDescription = null,
+        modifier = modifier,
+    )
+}

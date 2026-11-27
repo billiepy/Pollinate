@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.bitchord
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.lifecycle.asFlow
@@ -16,6 +17,7 @@ import com.music.bitchord.data.chat.MessageType
 import com.music.bitchord.data.chat.NotificationLevel
 import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.listentogether.SessionJamState
+import com.music.bitchord.data.settings.AppSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -36,14 +39,19 @@ import network.loki.messenger.R
 import network.loki.messenger.libsession_util.PRIORITY_HIDDEN
 import network.loki.messenger.libsession_util.PRIORITY_VISIBLE
 import org.session.libsession.database.MessageDataProvider
+import org.session.libsession.messaging.messages.ProfileUpdateHandler
 import org.session.libsession.messaging.messages.applyExpiryMode
 import org.session.libsession.messaging.messages.signal.OutgoingTextMessage
 import org.session.libsession.messaging.messages.visible.VisibleMessage
 import org.session.libsession.messaging.sending_receiving.MessageSender
 import org.session.libsession.network.SnodeClock
+import org.session.libsession.network.model.PathStatus
+import org.session.libsession.network.onion.PathManager
 import org.session.libsession.utilities.Address
+import org.session.libsession.utilities.TextSecurePreferences
 import org.session.libsession.utilities.isCommunity
 import org.session.libsession.utilities.isGroupOrCommunity
+import org.session.libsession.utilities.observeBooleanKey
 import org.session.libsession.utilities.recipients.Recipient
 import org.session.libsession.utilities.recipients.RecipientData
 import org.session.libsession.utilities.recipients.displayName
@@ -74,9 +82,15 @@ import org.thoughtcrime.securesms.database.model.NotifyType
 import org.thoughtcrime.securesms.database.model.ThreadRecord
 import org.thoughtcrime.securesms.dependencies.ConfigFactory
 import org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
+import org.thoughtcrime.securesms.notifications.NotificationPreferences
+import org.thoughtcrime.securesms.notifications.NotificationPrivacy
+import org.thoughtcrime.securesms.preferences.CommunicationPreferences
+import org.thoughtcrime.securesms.preferences.PreferenceKey
+import org.thoughtcrime.securesms.preferences.PreferenceStorage
 import org.thoughtcrime.securesms.pro.ProStatusManager
 import org.thoughtcrime.securesms.repository.ConversationRepository
 import org.thoughtcrime.securesms.sskenvironment.TypingStatusRepository
+import org.thoughtcrime.securesms.util.ClearDataUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -113,6 +127,10 @@ class SessionChatRepository @Inject constructor(
     private val clock: SnodeClock,
     private val proStatusManager: ProStatusManager,
     private val typingStatusRepository: TypingStatusRepository,
+    private val textSecurePreferences: TextSecurePreferences,
+    private val preferenceStorage: PreferenceStorage,
+    private val pathManager: PathManager,
+    private val clearDataUtils: ClearDataUtils,
 ) : ChatRepository {
 
     private val localSettings = MutableStateFlow(ChatSettingsState())
@@ -487,6 +505,12 @@ class SessionChatRepository @Inject constructor(
         return String.format(Locale.US, "%d:%02d", mins, secs)
     }
 
+    private fun <T> observePreference(key: PreferenceKey<T>): Flow<T> =
+        preferenceStorage.changes()
+            .filter { it == key }
+            .onStart { emit(key) }
+            .map { preferenceStorage[key] }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeSettings(): Flow<ChatSettingsState> {
         val sessionSelfFlow = loginStateRepository.flowWithLoggedInState {
@@ -496,20 +520,96 @@ class SessionChatRepository @Inject constructor(
                     runCatching { recipientRepository.getSelf() }.getOrNull()?.let { emit(it) }
                 },
             ) { loggedIn, self ->
-                loggedIn?.accountId?.hexString to extractSelfDisplayName(self)
+                Triple(loggedIn?.accountId?.hexString, extractSelfDisplayName(self), self?.avatar)
             }
         }.catch { e ->
             Log.w(TAG, "Error observing self profile", e)
-            emit(null to null)
+            emit(Triple(null, null, null))
         }
 
-        return combine(localSettings, sessionSelfFlow) { base, (accountId, selfName) ->
+        val sessionPrefsFlow = combine<Any, SessionPrefsSnapshot>(
+            observePreference(NotificationPreferences.PUSH_ENABLED),
+            observePreference(NotificationPreferences.PRIVACY),
+            observePreference(CommunicationPreferences.READ_RECEIPT_ENABLED),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.TYPING_INDICATORS, default = false),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.LINK_PREVIEWS, default = false),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.SCREEN_LOCK, default = false),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.SEND_WITH_ENTER, default = false),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.AUTOPLAY_AUDIO_MESSAGES, default = false),
+            textSecurePreferences.observeBooleanKey(TextSecurePreferences.THREAD_TRIM_ENABLED, default = false),
+        ) { values ->
+            val pushEnabled = values[0] as Boolean
+            val notifPrivacy = values[1] as NotificationPrivacy
+            val readReceipts = values[2] as Boolean
+            val typingIndicators = values[3] as Boolean
+            val linkPreviews = values[4] as Boolean
+            val screenLock = values[5] as Boolean
+            val enterToSend = values[6] as Boolean
+            val autoplayAudio = values[7] as Boolean
+            val trimThreads = values[8] as Boolean
+            SessionPrefsSnapshot(
+                pushEnabled = pushEnabled,
+                messagePreviews = notifPrivacy != NotificationPrivacy.ShowNoNameOrContent,
+                readReceipts = readReceipts,
+                typingIndicators = typingIndicators,
+                linkPreviews = linkPreviews,
+                screenLock = screenLock,
+                enterToSend = enterToSend,
+                autoplayAudio = autoplayAudio,
+                trimThreads = trimThreads,
+            )
+        }.catch { e ->
+            Log.w(TAG, "Error observing Session preferences", e)
+            emit(SessionPrefsSnapshot())
+        }
+
+        val onionFlow = combine(pathManager.paths, pathManager.status) { paths, status ->
+            val hops = paths.firstOrNull()?.size ?: 3
+            val label = when (status) {
+                PathStatus.READY -> "$hops hops"
+                PathStatus.BUILDING -> "Connecting…"
+                PathStatus.ERROR -> "Offline"
+            }
+            hops to label
+        }.catch { emit(3 to "3 hops") }
+
+        val keyguardSecure = runCatching {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            km?.isKeyguardSecure ?: false
+        }.getOrDefault(false)
+
+        return combine(localSettings, sessionSelfFlow, sessionPrefsFlow, onionFlow) { base, (accountId, selfName, avatar), prefs, (hops, pathLabel) ->
             base.copy(
                 displayName = selfName ?: base.displayName,
                 myAccountId = accountId ?: base.myAccountId,
+                avatarModel = avatar,
+                fastModeNotifications = prefs.pushEnabled,
+                messagePreviews = prefs.messagePreviews,
+                readReceipts = prefs.readReceipts,
+                typingIndicators = prefs.typingIndicators,
+                linkPreviews = prefs.linkPreviews,
+                screenLock = prefs.screenLock && keyguardSecure,
+                screenLockAvailable = keyguardSecure,
+                enterToSend = prefs.enterToSend,
+                autoplayAudio = prefs.autoplayAudio,
+                trimThreads = prefs.trimThreads,
+                onionPathHops = hops,
+                onionPathStatusLabel = pathLabel,
             )
         }
     }
+
+    private data class SessionPrefsSnapshot(
+        val pushEnabled: Boolean = true,
+        val messagePreviews: Boolean = true,
+        val readReceipts: Boolean = false,
+        val typingIndicators: Boolean = false,
+        val linkPreviews: Boolean = false,
+        val screenLock: Boolean = false,
+        val enterToSend: Boolean = false,
+        val autoplayAudio: Boolean = false,
+        val trimThreads: Boolean = false,
+    )
 
     private fun extractSelfDisplayName(self: Recipient?): String? {
         if (self == null) return null
@@ -517,8 +617,92 @@ class SessionChatRepository @Inject constructor(
         return raw?.takeIf { it.isNotBlank() } ?: self.displayName().takeIf { it.isNotBlank() }
     }
 
+    private fun currentSettingsSnapshot(): ChatSettingsState {
+        val base = localSettings.value
+        val pushEnabled = runCatching { preferenceStorage[NotificationPreferences.PUSH_ENABLED] }.getOrDefault(base.fastModeNotifications)
+        val notifPrivacy = runCatching { preferenceStorage[NotificationPreferences.PRIVACY] }.getOrDefault(NotificationPrivacy.ShowNameAndContent)
+        val readReceipts = runCatching { preferenceStorage[CommunicationPreferences.READ_RECEIPT_ENABLED] }.getOrDefault(base.readReceipts)
+        val typingIndicators = runCatching { textSecurePreferences.isTypingIndicatorsEnabled() }.getOrDefault(base.typingIndicators)
+        val linkPreviews = runCatching { textSecurePreferences.isLinkPreviewsEnabled() }.getOrDefault(base.linkPreviews)
+        val screenLock = runCatching { textSecurePreferences.isScreenLockEnabled() }.getOrDefault(base.screenLock)
+        val enterToSend = runCatching { textSecurePreferences.isSendWithEnterEnabled() }.getOrDefault(base.enterToSend)
+        val autoplayAudio = runCatching { textSecurePreferences.isAutoplayAudioMessagesEnabled() }.getOrDefault(base.autoplayAudio)
+        val trimThreads = runCatching { textSecurePreferences.isThreadLengthTrimmingEnabled() }.getOrDefault(base.trimThreads)
+        return base.copy(
+            fastModeNotifications = pushEnabled,
+            messagePreviews = notifPrivacy != NotificationPrivacy.ShowNoNameOrContent,
+            readReceipts = readReceipts,
+            typingIndicators = typingIndicators,
+            linkPreviews = linkPreviews,
+            screenLock = screenLock,
+            enterToSend = enterToSend,
+            autoplayAudio = autoplayAudio,
+            trimThreads = trimThreads,
+        )
+    }
+
     override suspend fun updateSettings(transform: (ChatSettingsState) -> ChatSettingsState) {
-        localSettings.update(transform)
+        withContext(Dispatchers.Default) {
+            val current = currentSettingsSnapshot()
+            val next = transform(current)
+            localSettings.value = next
+
+            runCatching {
+                if (next.readReceipts != current.readReceipts) {
+                    preferenceStorage[CommunicationPreferences.READ_RECEIPT_ENABLED] = next.readReceipts
+                }
+                if (next.typingIndicators != current.typingIndicators) {
+                    textSecurePreferences.setTypingIndicatorsEnabled(next.typingIndicators)
+                    if (!next.typingIndicators) typingStatusRepository.clear()
+                }
+                if (next.linkPreviews != current.linkPreviews) {
+                    textSecurePreferences.setLinkPreviewsEnabled(next.linkPreviews)
+                }
+                if (next.screenLock != current.screenLock) {
+                    textSecurePreferences.setScreenLockEnabled(next.screenLock)
+                }
+                if (next.enterToSend != current.enterToSend) {
+                    textSecurePreferences.setSendWithEnterEnabled(next.enterToSend)
+                }
+                if (next.autoplayAudio != current.autoplayAudio) {
+                    textSecurePreferences.setAutoplayAudioMessages(next.autoplayAudio)
+                }
+                if (next.trimThreads != current.trimThreads) {
+                    textSecurePreferences.setThreadLengthTrimmingEnabled(next.trimThreads)
+                }
+                if (next.messagePreviews != current.messagePreviews) {
+                    preferenceStorage[NotificationPreferences.PRIVACY] =
+                        if (next.messagePreviews) NotificationPrivacy.ShowNameAndContent
+                        else NotificationPrivacy.ShowNoNameOrContent
+                }
+                if (next.fastModeNotifications != current.fastModeNotifications) {
+                    preferenceStorage[NotificationPreferences.PUSH_ENABLED] = next.fastModeNotifications
+                }
+            }.onFailure {
+                Log.w(TAG, "Failed persisting Session preference update", it)
+            }
+        }
+    }
+
+    override suspend fun updateDisplayName(name: String): Result<Unit> = withContext(Dispatchers.Default) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Display name cannot be empty"))
+        }
+        if (trimmed.toByteArray().size > ProfileUpdateHandler.MAX_PROFILE_NAME_LENGTH) {
+            return@withContext Result.failure(IllegalArgumentException("Display name too long"))
+        }
+        runCatching {
+            configFactory.withMutableUserConfigs {
+                it.userProfile.setName(trimmed)
+            }
+            AppSettings.setDisplayName(trimmed)
+        }
+    }
+
+    override suspend fun clearAccountData(clearNetwork: Boolean): Result<Unit> = runCatching {
+        clearAllData()
+        clearDataUtils.clearAllDataAndRestart()
     }
 
     override suspend fun clearAllData() {

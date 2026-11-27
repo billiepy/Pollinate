@@ -1,12 +1,16 @@
 package org.thoughtcrime.securesms.onboarding.messagenotifications
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -17,7 +21,6 @@ import org.thoughtcrime.securesms.onboarding.loading.LoadingActivity
 import org.thoughtcrime.securesms.onboarding.manager.LoadAccountManager
 import org.thoughtcrime.securesms.onboarding.messagenotifications.MessageNotificationsActivity.Companion.EXTRA_PROFILE_NAME
 import org.thoughtcrime.securesms.ui.setComposeContent
-import org.thoughtcrime.securesms.util.setUpActionBarSessionLogo
 import org.thoughtcrime.securesms.util.start
 import javax.inject.Inject
 
@@ -36,13 +39,24 @@ class MessageNotificationsActivity : BaseActionBarActivity() {
 
     val profileName by lazy { intent.getStringExtra(EXTRA_PROFILE_NAME) }
 
+    override val applyDefaultWindowInsets: Boolean
+        get() = false
+
     private val viewModel: MessageNotificationsViewModel by viewModels {
         viewModelFactory.create(profileName)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setUpActionBarSessionLogo()
+        supportActionBar?.hide()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         setComposeContent { MessageNotificationsScreen() }
 

@@ -1,58 +1,40 @@
 package org.thoughtcrime.securesms.onboarding.landing
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
-import org.session.libsession.utilities.Phrase
-import kotlinx.coroutines.delay
+import com.music.bitchord.ui.onboarding.BitChordLogoMark
 import network.loki.messenger.R
-import org.session.libsession.utilities.StringSubstitutionConstants.EMOJI_KEY
-import org.thoughtcrime.securesms.conversation.v3.compose.message.Message
-import org.thoughtcrime.securesms.conversation.v3.compose.message.MessageLayout
-import org.thoughtcrime.securesms.conversation.v3.compose.message.MessageViewData
-import org.thoughtcrime.securesms.conversation.v3.compose.message.PreviewMessageData.textGroup
-import org.thoughtcrime.securesms.database.model.MessageId
-import org.thoughtcrime.securesms.ui.components.BorderlessHtmlButton
+import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingPillButton
+import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingScaffold
+import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingSubtitle
+import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingTitle
 import org.thoughtcrime.securesms.ui.dialog.TCPolicyDialog
-import org.thoughtcrime.securesms.ui.components.AccentFillButton
-import org.thoughtcrime.securesms.ui.components.AccentOutlineButton
 import org.thoughtcrime.securesms.ui.qaTag
-import org.thoughtcrime.securesms.ui.theme.LocalDimensions
-import org.thoughtcrime.securesms.ui.theme.LocalType
 import org.thoughtcrime.securesms.ui.theme.PreviewTheme
 import org.thoughtcrime.securesms.ui.theme.SessionColorsParameterProvider
 import org.thoughtcrime.securesms.ui.theme.ThemeColors
-import kotlin.time.Duration.Companion.milliseconds
 
 @Preview(heightDp = 800)
 @Composable
@@ -69,153 +51,54 @@ internal fun LandingScreen(
     createAccount: () -> Unit,
     loadAccount: () -> Unit,
 ) {
-    var count by remember { mutableStateOf(0) }
-    val listState = rememberLazyListState()
-    val context = LocalContext.current
-
-    val messages = remember(context) {
-        listOf(
-            MessageViewData(
-                layout = MessageLayout.INCOMING,
-                contentGroups = textGroup(
-                    text = AnnotatedString(
-                        Phrase.from(context.getString(R.string.onboardingBubbleWelcomeToSession))
-                            .put(EMOJI_KEY, "\uD83D\uDC4B") // this hardcoded emoji might be moved to NonTranslatableConstants eventually
-                            .format().toString()
-                )),
-                displayName = "Test",
-                id = MessageId(0, false)
-            ),
-            MessageViewData(
-                layout = MessageLayout.OUTGOING,
-                contentGroups = textGroup(
-                    text = AnnotatedString(
-                        Phrase.from(context.getString(R.string.onboardingBubbleSessionIsEngineered))
-                            .format().toString()
-                    )),
-                displayName = "Test",
-                id = MessageId(0, false)
-            ),
-            MessageViewData(
-                layout = MessageLayout.INCOMING,
-                contentGroups = textGroup(
-                    text = AnnotatedString(context.getString(R.string.onboardingBubbleNoPhoneNumber)
-                    )),
-                displayName = "Test",
-                id = MessageId(0, false)
-            ),
-            MessageViewData(
-                layout = MessageLayout.OUTGOING,
-                contentGroups = textGroup(
-                    text = AnnotatedString(
-                        Phrase.from(context.getString(R.string.onboardingBubbleCreatingAnAccountIsEasy))
-                            .put(EMOJI_KEY, "\uD83D\uDC47") // this hardcoded emoji might be moved to NonTranslatableConstants eventually
-                            .format().toString()
-                    )),
-                displayName = "Test",
-                id = MessageId(0, false)
-            ),
-        )
-    }
-
-    var isUrlDialogVisible by retain { mutableStateOf(false) }
-
+    var isUrlDialogVisible by remember { mutableStateOf(false) }
     if (isUrlDialogVisible) {
         TCPolicyDialog(
             tcsUrl = "https://getsession.org/terms-of-service",
             privacyUrl = "https://getsession.org/privacy-policy",
-            onDismissRequest = { isUrlDialogVisible = false  },
+            onDismissRequest = { isUrlDialogVisible = false },
         )
     }
 
-    LaunchedEffect(Unit) {
-        delay(500.milliseconds)
-        while(count < messages.size) {
-            count += 1
-            listState.animateScrollToItem(0.coerceAtLeast((count - 1)))
-            delay(1500L)
-        }
-    }
+    GlassOnboardingScaffold(pageKey = "landing") {
+        Spacer(Modifier.height(64.dp))
+        BitChordLogoMark(
+            modifier = Modifier.size(width = 50.dp, height = 34.dp),
+        )
+        Spacer(Modifier.height(24.dp))
+        GlassOnboardingTitle("Welcome to\nBitChord")
+        Spacer(Modifier.height(14.dp))
+        GlassOnboardingSubtitle("Lossless music and private chats, together.")
 
-    Column {
-        Spacer(modifier = Modifier.height(LocalWindowInfo.current.containerDpSize.height / 40))
+        Spacer(Modifier.weight(1f))
 
+        GlassOnboardingPillButton(
+            label = stringResource(R.string.onboardingAccountCreate),
+            onClick = createAccount,
+            primary = true,
+            modifier = Modifier.qaTag(R.string.AccessibilityId_onboardingAccountCreate),
+        )
+        Spacer(Modifier.height(12.dp))
+        GlassOnboardingPillButton(
+            label = stringResource(R.string.onboardingAccountExists),
+            onClick = loadAccount,
+            primary = false,
+            modifier = Modifier.qaTag(R.string.AccessibilityId_onboardingAccountExists),
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
-            stringResource(R.string.onboardingBubblePrivacyInYourPocket),
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            style = LocalType.current.h4,
-            textAlign = TextAlign.Center
+            text = "Terms of Service & Privacy Policy",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.62f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { isUrlDialogVisible = true }
+                .padding(vertical = 8.dp)
+                .qaTag(R.string.AccessibilityId_urlOpenBrowser),
         )
-
-        Column(modifier = Modifier
-            .weight(1f)
-            .padding(horizontal = LocalDimensions.current.mediumSpacing)
-            .padding(top = LocalDimensions.current.xxxsSpacing),
-            verticalArrangement = Arrangement.Center
-        ) {
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .heightIn(min = 200.dp)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(LocalDimensions.current.smallSpacing)
-            ) {
-                items(
-                    messages.take(count),
-                    key = { it.hashCode() }
-                ) { item ->
-
-                    AnimateMessageText(
-                        data = item
-                    )
-                }
-            }
-        }
-
-        Column(modifier = Modifier.padding(horizontal = LocalDimensions.current.xlargeSpacing)) {
-            AccentFillButton(
-                text = stringResource(R.string.onboardingAccountCreate),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
-                    .qaTag(R.string.AccessibilityId_onboardingAccountCreate),
-                onClick = createAccount
-            )
-            Spacer(modifier = Modifier.height(LocalDimensions.current.smallSpacing))
-            AccentOutlineButton(
-                stringResource(R.string.onboardingAccountExists),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
-                    .qaTag(R.string.AccessibilityId_onboardingAccountExists),
-                onClick = loadAccount
-            )
-            BorderlessHtmlButton(
-                textId = R.string.onboardingTosPrivacy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
-                    .qaTag(R.string.AccessibilityId_urlOpenBrowser),
-                onClick = { isUrlDialogVisible = true }
-            )
-            Spacer(modifier = Modifier.height(LocalDimensions.current.xxsSpacing))
-        }
+        Spacer(Modifier.height(10.dp))
     }
 }
-
-@Composable
-private fun AnimateMessageText(data: MessageViewData, modifier: Modifier = Modifier) {
-    var visible by retain { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) { visible = true }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(animationSpec = tween(durationMillis = 300)) +
-                slideInVertically(animationSpec = tween(durationMillis = 300)) { it }
-    ) {
-        Message(data)
-    }
-}
-

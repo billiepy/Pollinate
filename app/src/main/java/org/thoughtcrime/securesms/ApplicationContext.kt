@@ -137,6 +137,43 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         com.music.bitchord.BitChordInit.onCreate(this)
         org.thoughtcrime.securesms.listentogether.ListenTogetherManager.init(this)
         com.music.bitchord.data.chat.ChatBackend.repository = sessionChatRepository.get()
+        com.music.bitchord.data.chat.ChatBackend.settingsNavigator = object : com.music.bitchord.data.chat.SessionSettingsNavigator {
+            private fun launch(ctx: android.content.Context, cls: Class<*>) {
+                val intent = Intent(ctx, cls).apply {
+                    if (ctx !is android.app.Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                ctx.startActivity(intent)
+            }
+
+            override fun openProfilePhotoSettings(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.SettingsActivity::class.java)
+
+            override fun openQrScanner(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.QRCodeActivity::class.java)
+
+            override fun openNotifications(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.NotificationSettingsActivity::class.java)
+
+            override fun openPrivacy(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.PrivacySettingsActivity::class.java)
+
+            override fun openConversations(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.ChatSettingsActivity::class.java)
+
+            override fun openBlockedContacts(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.BlockedContactsActivity::class.java)
+
+            override fun openRecoveryPassword(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.recoverypassword.RecoveryPasswordActivity::class.java)
+
+            override fun openOnionPath(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.home.PathActivity::class.java)
+
+            override fun openHelp(context: android.content.Context) =
+                launch(context, org.thoughtcrime.securesms.preferences.HelpSettingsActivity::class.java)
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 
         initializeWebRtc()
