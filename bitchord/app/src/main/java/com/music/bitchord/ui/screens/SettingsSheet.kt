@@ -136,6 +136,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.music.bitchord.AppIcon
 import com.music.bitchord.data.chat.ChatBackend
 import com.music.bitchord.data.chat.ChatSettingsState
+import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.ui.chats.AccountQrDialog
 import com.music.bitchord.ui.chats.ChatSettingsDestination
 import com.music.bitchord.ui.chats.ChatSettingsSubSheet
@@ -353,6 +354,10 @@ fun SettingsScreen(
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
     val party by ListenTogether.state.collectAsStateWithLifecycle()
+    val sessionJam by SessionJamBridge.state.collectAsStateWithLifecycle()
+    val inAnyParty = sessionJam.active || party.inParty
+    val activePartyCode = if (sessionJam.active) (sessionJam.jamId ?: sessionJam.inviteCode) else party.code
+    val activePartyMembers = if (sessionJam.active) sessionJam.members.size else party.members.size
 
     // Filters the rows below — see [SettingsSearch]. Blank shows everything,
     // exactly as if the field weren't there.
@@ -535,12 +540,24 @@ fun SettingsScreen(
                 // What the row opens is the scrobbling screen, so the services it
                 // signs into are worth typing at this field even though none of
                 // them is named on the row itself.
-                row(accountTitle, "scrobbling", "last.fm", "listenbrainz", divided = false) {
+                row(accountTitle, "scrobbling", "last.fm", "listenbrainz") {
                     SettingsRow(
                         icon = SfIcons.Person,
                         title = accountTitle,
                         subtitle = "Last.fm, ListenBrainz, Spotify, Discord",
                         onClick = onAccountScrobbling,
+                    )
+                }
+                val listenTogetherTitle = stringResource(R.string.listen_together)
+                row(listenTogetherTitle, "jam", "party", "sync", "friends", divided = false) {
+                    SettingsRow(
+                        icon = SfIcons.Groups,
+                        title = listenTogetherTitle,
+                        subtitle = activePartyCode?.let {
+                            stringResource(R.string.listen_together_in_party, it)
+                        } ?: stringResource(R.string.listen_together_subtitle),
+                        badge = activePartyMembers.takeIf { inAnyParty && it > 1 }?.toString(),
+                        onClick = onListenTogether,
                     )
                 }
             }
@@ -1796,6 +1813,21 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { AppSettings.setHideVolumeBar(!hideVolumeBar) },
+                )
+            }
+            val listenTogetherButtonTitle = stringResource(R.string.show_listen_together_button)
+            row(listenTogetherButtonTitle, "party", "jam", "output", "headphones", "player") {
+                SettingsRow(
+                    icon = SfIcons.Groups,
+                    title = listenTogetherButtonTitle,
+                    subtitle = stringResource(R.string.show_listen_together_button_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = listenTogetherButton,
+                            onCheckedChange = AppSettings::setShowListenTogetherButton,
+                        )
+                    },
+                    onClick = { AppSettings.setShowListenTogetherButton(!listenTogetherButton) },
                 )
             }
             val hideStatusBarTitle = stringResource(R.string.hide_status_bar_in_player)

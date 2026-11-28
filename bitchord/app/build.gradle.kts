@@ -114,7 +114,7 @@ val newPipeExtractorStripped = tasks.register<org.gradle.api.tasks.bundling.Jar>
 }
 
 dependencies {
-    implementation(project(":bitchord:shared"))
+    api(project(":bitchord:shared"))
     implementation(project(":bitchord:sharedUi"))
 
     // Compose (aligned with host session-android BOM 2026.06.01)

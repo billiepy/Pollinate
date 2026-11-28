@@ -5,6 +5,11 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.music.bitchord.data.listentogether.PartyActivity
+import com.music.bitchord.data.listentogether.PartyMember
+import com.music.bitchord.data.listentogether.PartyQueue
+import com.music.bitchord.data.listentogether.PartyTrack
+import com.music.bitchord.data.listentogether.ReceivedJamInvite
 import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.listentogether.SessionJamState
 import dagger.hilt.EntryPoints
@@ -20,18 +25,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.session.libsession.messaging.messages.applyExpiryMode
+import org.session.libsession.messaging.messages.signal.OutgoingTextMessage
 import org.session.libsession.messaging.messages.visible.VisibleMessage
 import org.session.libsession.messaging.sending_receiving.MessageSender
 import org.session.libsession.network.SnodeClock
 import org.session.libsession.utilities.Address
 import org.session.libsession.utilities.recipients.displayName
+import org.session.libsignal.utilities.AccountId
 import org.thoughtcrime.securesms.auth.LoginStateRepository
+import org.thoughtcrime.securesms.database.MmsSmsDatabase
 import org.thoughtcrime.securesms.database.RecipientRepository
+import org.thoughtcrime.securesms.database.SmsDatabase
+import org.thoughtcrime.securesms.database.Storage
+import org.thoughtcrime.securesms.database.ThreadDatabase
+import org.thoughtcrime.securesms.database.getOrCreateThreadIdFor
+import org.thoughtcrime.securesms.database.getThreads
+import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.notifications.NotificationPreferences
+import org.thoughtcrime.securesms.pro.ProStatusManager
+import org.thoughtcrime.securesms.repository.ConversationRepository
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
@@ -64,14 +82,29 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     var snodeClock: SnodeClock? = null
     var messageSender: MessageSender? = null
     var loginStateRepository: LoginStateRepository? = null
+    var conversationRepository: ConversationRepository? = null
     var recipientRepository: RecipientRepository? = null
+    var threadDatabase: ThreadDatabase? = null
+    var smsDatabase: SmsDatabase? = null
+    var mmsSmsDatabase: MmsSmsDatabase? = null
+    var storage: Storage? = null
+    var proStatusManager: ProStatusManager? = null
     var appContext: Context? = null
 
     var activeRecipientAddress: Address.Conversable? = null
+    private val partyAddresses = linkedMapOf<String, Address.Conversable>()
     var currentTrackId: String? = null
     private var activeJamId: String? = null
     private var activeJamTitle: String? = null
     private var activePeerName: String? = null
+    private var isHostParty: Boolean = false
+    private var hostAccountId: String? = null
+    private var hostOnlyControl: Boolean = false
+    private var maxMembers: Int = 5
+    private var partyMembers: List<PartyMember> = emptyList()
+    private var partyQueue: PartyQueue = PartyQueue()
+    private val kickedJamIds = HashSet<String>()
+    private val receivedInvitesMap = LinkedHashMap<String, ReceivedJamInvite>()
 
     private var playerController: SessionJamBridge.PlayerController? = null
     private var attachedAdapter: PlayerControllerAdapter? = null
@@ -147,9 +180,9 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         getSenderId = { loginStateRepository?.getLocalNumber() ?: "local" },
         getTrackId = { currentTrackId ?: playerController?.currentMediaId },
         canSend = {
-            val address = activeRecipientAddress
+            val hasTarget = partyAddresses.isNotEmpty() || activeRecipientAddress != null
             val ctx = appContext
-            if (address == null || ctx == null) {
+            if (!hasTarget || ctx == null) {
                 false
             } else {
                 ensureDependencies(ctx)
@@ -217,28 +250,264 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     }
 
     private suspend fun sendPayloadOverSession(payload: ListenTogetherPayload) {
-        val address = activeRecipientAddress ?: error("No active recipient")
-        val sender = messageSender ?: error("MessageSender unavailable")
-        val visibleMessage = VisibleMessage(text = PREFIX + payload.toJson()).apply {
-            specifiedTtl = 30_000L // 30 second TTL
+        val targets = synchronized(partyAddresses) {
+            if (partyAddresses.isNotEmpty()) partyAddresses.values.toList()
+            else listOfNotNull(activeRecipientAddress)
         }
-        sender.sendNonDurably(visibleMessage, address, isSyncMessage = false)
+        if (targets.isEmpty()) error("No active recipient")
+        val sender = messageSender ?: error("MessageSender unavailable")
+        val payloadJson = PREFIX + payload.toJson()
+        for (address in targets) {
+            val visibleMessage = VisibleMessage(text = payloadJson).apply {
+                specifiedTtl = 30_000L // 30 second TTL
+            }
+            runCatching {
+                sender.sendNonDurably(visibleMessage, address, isSyncMessage = false)
+            }.onFailure {
+                addLog("Failed sending LT1 to ${address.address}: ${it.message}")
+            }
+        }
+    }
+
+    private suspend fun sendPayloadToAddress(address: Address.Conversable, payload: ListenTogetherPayload) {
+        val sender = messageSender ?: return
+        val visibleMessage = VisibleMessage(text = PREFIX + payload.toJson()).apply {
+            specifiedTtl = 30_000L
+        }
+        runCatching {
+            sender.sendNonDurably(visibleMessage, address, isSyncMessage = false)
+        }
+    }
+
+    private fun selfAccountId(): String? = loginStateRepository?.getLocalNumber()
+
+    private fun selfDisplayName(): String {
+        val ctx = appContext
+        ensureDependenciesIfPossible(ctx)
+        return runCatching {
+            recipientRepository?.getSelf()?.displayName()
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "You"
+    }
+
+    private fun ensureDependenciesIfPossible(ctx: Context?) {
+        if (ctx != null) ensureDependencies(ctx)
     }
 
     private fun publishJamState() {
+        val myId = selfAccountId()
+        val effectiveHostId = hostAccountId ?: if (isHostParty) myId else activeRecipientAddress?.address
+        val jamId = activeJamId
+        val inviteCode = if (!jamId.isNullOrBlank() && !effectiveHostId.isNullOrBlank()) {
+            ListenTogetherPayload.formatJamCode(jamId, effectiveHostId)
+        } else {
+            jamId
+        }
+        val rtt = synchronized(logLock) { currentRttMs }
         SessionJamBridge.updateState(
             SessionJamState(
                 active = _jamActive.value,
-                jamId = activeJamId,
+                jamId = jamId,
                 title = activeJamTitle,
                 peerAddress = activeRecipientAddress?.address,
                 peerName = activePeerName,
                 currentTrackId = currentTrackId ?: playerController?.currentMediaId,
+                inviteCode = inviteCode,
+                hostAccountId = effectiveHostId,
+                myAccountId = myId,
+                isHost = isHostParty,
+                hostOnlyControl = hostOnlyControl,
+                maxMembers = maxMembers,
+                members = partyMembers,
+                queue = partyQueue,
+                rttMs = rtt,
             )
         )
     }
 
+    private fun broadcastPartyStateAsync() {
+        if (!_jamActive.value || !isHostParty) return
+        val jamId = activeJamId ?: return
+        val hostId = hostAccountId ?: selfAccountId().orEmpty()
+        val now = getNow()
+        val controller = playerController ?: SessionJamBridge.currentController()
+        val pos = controller?.currentPositionMs?.coerceAtLeast(0L) ?: 0L
+        val playing = controller?.isPlaying == true || controller?.playWhenReady == true
+        val track = currentTrackId ?: controller?.currentMediaId.orEmpty()
+        val payload = ListenTogetherPayload.partyState(
+            jamId = jamId,
+            title = activeJamTitle,
+            hostAccountId = hostId,
+            hostOnlyControl = hostOnlyControl,
+            maxMembers = maxMembers,
+            members = partyMembers,
+            queue = partyQueue,
+            trackId = track,
+            positionMs = pos,
+            isPlaying = playing,
+            anchorMs = now,
+            seq = now,
+            sentAtMs = now,
+        )
+        scope.launch(Dispatchers.IO) {
+            runCatching { sendPayloadOverSession(payload) }
+        }
+    }
+
+    override suspend fun createParty(
+        conversationIds: List<String>,
+        title: String,
+        maxMembers: Int,
+    ): Result<String> {
+        val ctx = appContext
+        ensureDependenciesIfPossible(ctx)
+        val selfId = selfAccountId()
+            ?: return Result.failure(IllegalStateException("Not logged in to Session"))
+        val myName = selfDisplayName()
+        val cleanTitle = title.trim().ifBlank { "$myName's Jam" }
+        val cleanMax = maxMembers.coerceIn(2, 10)
+        val targets = conversationIds.distinct().mapNotNull { id ->
+            runCatching { Address.fromSerialized(id) as? Address.Conversable }.getOrNull()
+        }
+        if (targets.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Select at least one chat to invite"))
+        }
+
+        val jamId = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.US)
+        val controller = playerController ?: SessionJamBridge.currentController()
+        if (controller != null) {
+            playerController = controller
+            currentTrackId = controller.currentMediaId
+            if (attachedAdapter == null) {
+                val adapter = PlayerControllerAdapter(controller)
+                attachedAdapter = adapter
+                engine.attachPlayer(adapter)
+            }
+        }
+        val (snapItems, snapIndex) = controller?.currentQueueSnapshot() ?: (emptyList<PartyTrack>() to -1)
+        val now = getNow()
+
+        engine.resetSyncState()
+        synchronized(partyAddresses) {
+            partyAddresses.clear()
+            targets.forEach { partyAddresses[it.address] = it }
+        }
+        activeRecipientAddress = targets.first()
+        activeJamId = jamId
+        activeJamTitle = cleanTitle
+        isHostParty = true
+        hostAccountId = selfId
+        hostOnlyControl = false
+        this.maxMembers = cleanMax
+        partyMembers = listOf(
+            PartyMember(
+                memberId = selfId,
+                userId = selfId,
+                displayName = myName,
+                isHost = true,
+                connected = true,
+                joinedAtMs = now,
+                lastSeenMs = now,
+            )
+        )
+        partyQueue = PartyQueue(seq = now, index = snapIndex, items = snapItems)
+        activePeerName = targets.firstOrNull()?.let { addr ->
+            runCatching { recipientRepository?.getRecipientSync(addr)?.displayName() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: myName
+
+        SessionJamBridge.clearActivity()
+        SessionJamBridge.appendActivity(PartyActivity(action = "created", by = myName, atMs = now, detail = cleanTitle))
+        synchronized(jamLock) {
+            hasRecentEvent = true
+            _jamActive.value = true
+            ensureAliveLoopStartedLocked()
+            scheduleJamExpiryLocked()
+        }
+        SessionJamBridge.setError(null)
+        publishJamState()
+        startPeerStatusTicker()
+        refreshPeerStatus()
+
+        withContext(Dispatchers.IO) {
+            val inviteWire = ListenTogetherPayload.JamInviteMessage(
+                jamId = jamId,
+                title = cleanTitle,
+                hostAccountId = selfId,
+                hostName = myName,
+                maxMembers = cleanMax,
+            ).toWireMessage()
+            val threadDb = threadDatabase
+            val smsDb = smsDatabase
+            val recRepo = recipientRepository
+            val sender = messageSender
+            if (threadDb != null && smsDb != null && recRepo != null && sender != null) {
+                for (target in targets) {
+                    runCatching {
+                        val threadRecipient = recRepo.getRecipientSync(target)
+                        val sentNow = getNow()
+                        val msg = VisibleMessage().apply {
+                            sentTimestamp = sentNow
+                            text = inviteWire
+                            proStatusManager?.addProFeatures(this)
+                            applyExpiryMode(threadRecipient)
+                        }
+                        val threadId = threadDb.getOrCreateThreadIdFor(target)
+                        val insertedId = smsDb.insertMessageOutbox(
+                            threadId,
+                            OutgoingTextMessage(msg, target, threadRecipient.expiryMode.expiryMillis, 0L),
+                            false,
+                            sentNow,
+                        )
+                        msg.id = MessageId(insertedId, false)
+                        sender.send(msg, target)
+                        storage?.updateConversationLastSeenIfNeeded(target, sentNow)
+                    }
+                }
+            }
+        }
+        return Result.success(ListenTogetherPayload.formatJamCode(jamId, selfId))
+    }
+
+    override suspend fun joinByCode(code: String): Result<String> {
+        val parsed = ListenTogetherPayload.parseJamCode(code)
+            ?: return Result.failure(IllegalArgumentException("Enter a valid jam code (<jamId>:<AccountId>)"))
+        val (jamId, hostId) = parsed
+        if (jamId in kickedJamIds) {
+            return Result.failure(IllegalStateException("You were removed from this jam"))
+        }
+        val selfId = selfAccountId()
+        if (hostId.equals(selfId, ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("That is your own Account ID"))
+        }
+        val address = runCatching { Address.Standard(AccountId(hostId)) }.getOrNull()
+            ?: return Result.failure(IllegalArgumentException("Invalid host Account ID"))
+        val peerName = withContext(Dispatchers.IO) {
+            runCatching { recipientRepository?.getRecipientSync(address)?.displayName() }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: hostId.take(10)
+        joinJam(conversationId = address.address, jamId = jamId, title = "Listen Together", peerName = peerName)
+        return Result.success(ListenTogetherPayload.formatJamCode(jamId, hostId))
+    }
+
+    override suspend fun acceptInvite(invite: ReceivedJamInvite): Result<String> {
+        if (invite.jamId in kickedJamIds) {
+            return Result.failure(IllegalStateException("You were removed from this jam"))
+        }
+        val targetConv = invite.conversationId.ifBlank { invite.hostAccountId }
+        val peerName = invite.hostName.ifBlank { invite.conversationName }.ifBlank { "Host" }
+        hostAccountId = invite.hostAccountId.takeIf { it.isNotBlank() }
+        joinJam(
+            conversationId = targetConv,
+            jamId = invite.jamId,
+            title = invite.title,
+            peerName = peerName,
+        )
+        return Result.success(ListenTogetherPayload.formatJamCode(invite.jamId, invite.hostAccountId))
+    }
+
     override fun joinJam(conversationId: String, jamId: String, title: String, peerName: String) {
+        if (jamId in kickedJamIds) {
+            SessionJamBridge.setError("You were removed from this jam")
+            return
+        }
         val address = runCatching { Address.fromSerialized(conversationId) as? Address.Conversable }.getOrNull()
         if (address == null) {
             addLog("Cannot join jam for non-Session conversation $conversationId")
@@ -262,10 +531,30 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             }
         }
 
+        val myId = selfAccountId() ?: "self"
+        val myName = selfDisplayName()
+        val now = getNow()
+
+        synchronized(partyAddresses) {
+            partyAddresses[address.address] = address
+        }
         activeRecipientAddress = address
         activeJamId = jamId
         activeJamTitle = title
         activePeerName = peerName
+        isHostParty = hostAccountId == myId
+        if (!isHostParty && hostAccountId == null && address is Address.Standard) {
+            hostAccountId = address.accountId.hexString
+        }
+        val resolvedHost = hostAccountId ?: address.address
+        partyMembers = buildList {
+            if (!isHostParty) {
+                add(PartyMember(memberId = resolvedHost, userId = resolvedHost, displayName = peerName, isHost = true, connected = true, joinedAtMs = now, lastSeenMs = now))
+            }
+            add(PartyMember(memberId = myId, userId = myId, displayName = myName, isHost = isHostParty, connected = true, joinedAtMs = now, lastSeenMs = now))
+        }
+        val (snapItems, snapIndex) = controller?.currentQueueSnapshot() ?: (emptyList<PartyTrack>() to -1)
+        partyQueue = PartyQueue(seq = 0L, index = snapIndex, items = snapItems)
 
         synchronized(jamLock) {
             hasRecentEvent = true
@@ -273,17 +562,19 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             ensureAliveLoopStartedLocked()
             scheduleJamExpiryLocked()
         }
+        SessionJamBridge.setError(null)
+        SessionJamBridge.appendActivity(PartyActivity(action = "joined", by = myName, atMs = now))
         publishJamState()
         startPeerStatusTicker()
         refreshPeerStatus()
 
-        val now = getNow()
         val trackId = currentTrackId.orEmpty()
         val pos = controller?.currentPositionMs?.coerceAtLeast(0L) ?: 0L
         val playing = controller?.isPlaying == true || controller?.playWhenReady == true
         scope.launch(Dispatchers.IO) {
             runCatching {
-                sendPayloadOverSession(
+                sendPayloadToAddress(
+                    address,
                     ListenTogetherPayload.join(
                         jamId = jamId,
                         title = title,
@@ -293,6 +584,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
                         isPlaying = playing,
                         anchorMs = now,
                         sentAtMs = now,
+                        senderName = myName,
                     )
                 )
             }.onFailure {
@@ -304,23 +596,122 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         }
     }
 
-    override fun endJam() {
-        val targetAddress = activeRecipientAddress
-        val jamId = activeJamId
+    override fun setHostOnlyControl(enabled: Boolean) {
+        if (!_jamActive.value || !isHostParty) return
+        hostOnlyControl = enabled
         val now = getNow()
-        if (targetAddress != null && messageSender != null) {
+        SessionJamBridge.appendActivity(
+            PartyActivity(
+                action = if (enabled) "host_only_on" else "host_only_off",
+                by = selfDisplayName(),
+                atMs = now,
+            )
+        )
+        publishJamState()
+        val jamId = activeJamId
+        scope.launch(Dispatchers.IO) {
+            sendPayloadOverSession(
+                ListenTogetherPayload.controlPolicy(
+                    jamId = jamId,
+                    hostOnlyControl = enabled,
+                    maxMembers = maxMembers,
+                    seq = now,
+                    sentAtMs = now,
+                )
+            )
+        }
+    }
+
+    override fun setMaxMembers(maxMembers: Int) {
+        if (!_jamActive.value || !isHostParty) return
+        val clamped = maxMembers.coerceIn(maxOf(2, partyMembers.size), 10)
+        if (clamped == this.maxMembers) return
+        this.maxMembers = clamped
+        publishJamState()
+        val now = getNow()
+        val jamId = activeJamId
+        scope.launch(Dispatchers.IO) {
+            sendPayloadOverSession(
+                ListenTogetherPayload.controlPolicy(
+                    jamId = jamId,
+                    hostOnlyControl = hostOnlyControl,
+                    maxMembers = clamped,
+                    seq = now,
+                    sentAtMs = now,
+                )
+            )
+        }
+    }
+
+    override fun kickMember(memberId: String) {
+        if (!_jamActive.value || !isHostParty) return
+        val myId = selfAccountId()
+        if (memberId == myId) return
+        val removed = partyMembers.firstOrNull { it.memberId == memberId } ?: return
+        partyMembers = partyMembers.filterNot { it.memberId == memberId }
+        val targetAddr = synchronized(partyAddresses) { partyAddresses.remove(memberId) }
+        val now = getNow()
+        SessionJamBridge.appendActivity(PartyActivity(action = "kicked", by = removed.displayName, atMs = now))
+        publishJamState()
+        val jamId = activeJamId
+        scope.launch(Dispatchers.IO) {
+            val kickPayload = ListenTogetherPayload.kick(
+                jamId = jamId,
+                targetMemberId = memberId,
+                seq = now,
+                sentAtMs = now,
+            )
+            if (targetAddr != null) {
+                sendPayloadToAddress(targetAddr, kickPayload)
+            } else {
+                runCatching { Address.fromSerialized(memberId) as? Address.Conversable }.getOrNull()?.let { addr ->
+                    sendPayloadToAddress(addr, kickPayload)
+                }
+            }
+            broadcastPartyStateAsync()
+        }
+    }
+
+    override fun onLocalQueueChanged(items: List<PartyTrack>, index: Int) {
+        if (!_jamActive.value) return
+        if (hostOnlyControl && !isHostParty) return
+        val now = getNow()
+        val nextSeq = maxOf(now, partyQueue.seq + 1L)
+        partyQueue = PartyQueue(seq = nextSeq, index = index, items = items)
+        items.getOrNull(index)?.videoId?.let { currentTrackId = it }
+        publishJamState()
+        recordJamActivity()
+        val jamId = activeJamId
+        scope.launch(Dispatchers.IO) {
+            sendPayloadOverSession(
+                ListenTogetherPayload.queueUpdate(
+                    jamId = jamId,
+                    queue = partyQueue,
+                    seq = nextSeq,
+                    sentAtMs = now,
+                )
+            )
+        }
+    }
+
+    override fun endJam() {
+        val jamId = activeJamId
+        val myId = selfAccountId().orEmpty()
+        val now = getNow()
+        val targets = synchronized(partyAddresses) {
+            if (partyAddresses.isNotEmpty()) partyAddresses.values.toList()
+            else listOfNotNull(activeRecipientAddress)
+        }
+        val wasHost = isHostParty
+        if (targets.isNotEmpty() && messageSender != null) {
             scope.launch(Dispatchers.IO) {
-                runCatching {
-                    val visibleMessage = VisibleMessage(
-                        text = PREFIX + ListenTogetherPayload.end(
-                            jamId = jamId,
-                            seq = now,
-                            sentAtMs = now,
-                        ).toJson()
-                    ).apply {
-                        specifiedTtl = 30_000L
-                    }
-                    messageSender?.sendNonDurably(visibleMessage, targetAddress, isSyncMessage = false)
+                val payload = if (wasHost) {
+                    ListenTogetherPayload.end(jamId = jamId, seq = now, sentAtMs = now)
+                } else {
+                    ListenTogetherPayload.leave(jamId = jamId, memberId = myId, seq = now, sentAtMs = now)
+                }
+                for (addr in targets) {
+                    sendPayloadToAddress(addr, payload)
                 }
             }
         }
@@ -339,11 +730,104 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         stopPeerStatusTicker()
         engine.stopPingLoop()
         engine.resetSyncState()
+        synchronized(partyAddresses) {
+            partyAddresses.clear()
+        }
         activeJamId = null
         activeJamTitle = null
         activePeerName = null
         activeRecipientAddress = null
+        isHostParty = false
+        hostAccountId = null
+        hostOnlyControl = false
+        maxMembers = 5
+        partyMembers = emptyList()
+        partyQueue = PartyQueue()
+        SessionJamBridge.clearActivity()
         publishJamState()
+    }
+
+    fun onJamInviteReceived(
+        context: Context,
+        threadAddress: Address.Conversable,
+        sender: String,
+        sentTimestampMs: Long,
+        body: String,
+    ) {
+        init(context)
+        val invite = ListenTogetherPayload.parseJamInvite(body) ?: return
+        val hostId = invite.hostAccountId.ifBlank { sender }
+        val hostName = invite.hostName.ifBlank {
+            runCatching { recipientRepository?.getRecipientSync(threadAddress)?.displayName() }.getOrNull().orEmpty()
+        }.ifBlank { sender.take(10) }
+        val convName = runCatching { recipientRepository?.getRecipientSync(threadAddress)?.displayName() }.getOrNull().orEmpty()
+            .ifBlank { hostName }
+        synchronized(receivedInvitesMap) {
+            receivedInvitesMap[invite.jamId] = ReceivedJamInvite(
+                jamId = invite.jamId,
+                title = invite.title,
+                hostAccountId = hostId,
+                hostName = hostName,
+                conversationId = threadAddress.address,
+                conversationName = convName,
+                timestampMs = sentTimestampMs,
+            )
+            publishReceivedInvitesLocked()
+        }
+    }
+
+    override fun refreshInvites() {
+        val ctx = appContext ?: return
+        ensureDependencies(ctx)
+        val convRepo = conversationRepository ?: return
+        val mmsSmsDb = mmsSmsDatabase ?: return
+        val selfId = selfAccountId()
+        scope.launch(Dispatchers.IO) {
+            val found = LinkedHashMap<String, ReceivedJamInvite>()
+            runCatching {
+                val threads = convRepo.getConversationList()
+                for (thread in threads.take(30)) {
+                    val addr = thread.recipient.address as? Address.Conversable ?: continue
+                    val convName = thread.recipient.displayName()
+                    mmsSmsDb.getConversation(thread.threadId, false).use { cursor ->
+                        val reader = mmsSmsDb.readerFor(cursor)
+                        var record = reader.next
+                        var count = 0
+                        while (record != null && count < 40) {
+                            count++
+                            val body = record.body
+                            if (!record.isDeleted && !record.isOutgoing && body.startsWith(ListenTogetherPayload.PREFIX_JAM1)) {
+                                ListenTogetherPayload.parseJamInvite(body)?.let { invite ->
+                                    val senderId = record.individualRecipient.address.address
+                                    val resolvedHost = invite.hostAccountId.ifBlank { senderId }
+                                    if (!resolvedHost.equals(selfId, ignoreCase = true) && invite.jamId !in kickedJamIds) {
+                                        found[invite.jamId] = ReceivedJamInvite(
+                                            jamId = invite.jamId,
+                                            title = invite.title,
+                                            hostAccountId = resolvedHost,
+                                            hostName = invite.hostName.ifBlank { record.individualRecipient.displayName() },
+                                            conversationId = addr.address,
+                                            conversationName = convName,
+                                            timestampMs = record.dateSent,
+                                        )
+                                    }
+                                }
+                            }
+                            record = reader.next
+                        }
+                    }
+                }
+            }
+            synchronized(receivedInvitesMap) {
+                found.forEach { (k, v) -> receivedInvitesMap.putIfAbsent(k, v) }
+                publishReceivedInvitesLocked()
+            }
+        }
+    }
+
+    private fun publishReceivedInvitesLocked() {
+        val sorted = receivedInvitesMap.values.sortedByDescending { it.timestampMs }
+        SessionJamBridge.updateReceivedInvites(sorted)
     }
 
     override fun playSongCard(
@@ -451,13 +935,22 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     }
 
     private fun ensureDependencies(context: Context) {
-        if (snodeClock == null || messageSender == null || loginStateRepository == null || recipientRepository == null) {
+        if (snodeClock == null || messageSender == null || loginStateRepository == null ||
+            conversationRepository == null || recipientRepository == null ||
+            threadDatabase == null || smsDatabase == null || mmsSmsDatabase == null
+        ) {
             try {
                 val entryPoint = EntryPoints.get(context.applicationContext, ListenTogetherEntryPoint::class.java)
                 snodeClock = entryPoint.snodeClock()
                 messageSender = entryPoint.messageSender()
                 loginStateRepository = entryPoint.loginStateRepository()
+                conversationRepository = entryPoint.conversationRepository()
                 recipientRepository = entryPoint.recipientRepository()
+                threadDatabase = entryPoint.threadDatabase()
+                smsDatabase = entryPoint.smsDatabase()
+                mmsSmsDatabase = entryPoint.mmsSmsDatabase()
+                storage = entryPoint.storage()
+                proStatusManager = entryPoint.proStatusManager()
             } catch (e: Exception) {
                 android.util.Log.e(LOG_TAG, "Failed to resolve EntryPoint dependencies", e)
             }
@@ -585,6 +1078,9 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             publishLogsLocked()
         }
         refreshPeerStatus()
+        if (_jamActive.value) {
+            publishJamState()
+        }
     }
 
     fun clearLogs() {
@@ -615,18 +1111,21 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
 
     override fun onUserPlay(positionMs: Long) {
         if (!_jamActive.value) return
+        if (hostOnlyControl && !isHostParty) return
         recordJamActivity()
         engine.onUserPlay(positionMs)
     }
 
     override fun onUserPause(positionMs: Long) {
         if (!_jamActive.value) return
+        if (hostOnlyControl && !isHostParty) return
         recordJamActivity()
         engine.onUserPause(positionMs)
     }
 
     override fun onUserSeek(positionMs: Long) {
         if (!_jamActive.value) return
+        if (hostOnlyControl && !isHostParty) return
         recordJamActivity()
         engine.onUserSeek(positionMs)
     }
@@ -634,6 +1133,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     override fun onUserTrack(mediaId: String, positionMs: Long) {
         currentTrackId = mediaId
         if (!_jamActive.value) return
+        if (hostOnlyControl && !isHostParty) return
         publishJamState()
         recordJamActivity()
         engine.onUserTrack(positionMs)
@@ -672,30 +1172,219 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             return
         }
 
+        if (payload.type == ListenTogetherPayload.TYPE_KICK) {
+            markPeerHeard()
+            val myId = selfAccountId()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            if (matchesJam && _jamActive.value && (payload.targetMemberId == null || payload.targetMemberId == myId)) {
+                payload.id?.let { kickedJamIds.add(it) }
+                clearJamLocalState()
+                SessionJamBridge.setError("You were removed from the party")
+            }
+            return
+        }
+
+        if (payload.type == ListenTogetherPayload.TYPE_LEAVE) {
+            markPeerHeard()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            if (matchesJam && _jamActive.value) {
+                val leavingId = payload.targetMemberId ?: sender
+                val leaverName = partyMembers.firstOrNull { it.memberId == leavingId }?.displayName ?: sender.take(10)
+                partyMembers = partyMembers.filterNot { it.memberId == leavingId }
+                synchronized(partyAddresses) { partyAddresses.remove(leavingId) }
+                SessionJamBridge.appendActivity(PartyActivity(action = "left", by = leaverName, atMs = now))
+                publishJamState()
+                if (isHostParty) {
+                    broadcastPartyStateAsync()
+                }
+            }
+            return
+        }
+
+        if (payload.type == ListenTogetherPayload.TYPE_CONTROL_POLICY) {
+            markPeerHeard()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            if (matchesJam && _jamActive.value) {
+                val fromHost = hostAccountId.isNullOrBlank() || sender.equals(hostAccountId, ignoreCase = true)
+                if (fromHost) {
+                    payload.hostOnlyControl?.let { enabled ->
+                        hostOnlyControl = enabled
+                        SessionJamBridge.appendActivity(
+                            PartyActivity(
+                                action = if (enabled) "host_only_on" else "host_only_off",
+                                by = activePeerName ?: sender.take(10),
+                                atMs = now,
+                            )
+                        )
+                    }
+                    payload.maxMembers?.let { maxMembers = it.coerceIn(2, 10) }
+                    publishJamState()
+                }
+            }
+            return
+        }
+
+        if (payload.type == ListenTogetherPayload.TYPE_QUEUE_UPDATE) {
+            markPeerHeard()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            val incomingQueue = payload.queue
+            if (matchesJam && _jamActive.value && incomingQueue != null) {
+                val senderIsHost = !hostAccountId.isNullOrBlank() && sender.equals(hostAccountId, ignoreCase = true)
+                if (hostOnlyControl && !senderIsHost && !isHostParty) {
+                    return
+                }
+                if (hostOnlyControl && isHostParty && !senderIsHost) {
+                    // Reject unauthorized listener edit and send back authoritative party state
+                    broadcastPartyStateAsync()
+                    return
+                }
+                if (incomingQueue.seq > partyQueue.seq) {
+                    partyQueue = incomingQueue
+                    incomingQueue.items.getOrNull(incomingQueue.index)?.videoId?.let { currentTrackId = it }
+                    SessionJamBridge.appendActivity(
+                        PartyActivity(
+                            action = "queue",
+                            by = partyMembers.firstOrNull { it.memberId == sender }?.displayName ?: activePeerName ?: sender.take(10),
+                            atMs = now,
+                        )
+                    )
+                    publishJamState()
+                    if (isHostParty) {
+                        scope.launch(Dispatchers.IO) {
+                            sendPayloadOverSession(payload)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if (payload.type == ListenTogetherPayload.TYPE_PARTY_STATE) {
+            markPeerHeard()
+            val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
+            if (matchesJam && _jamActive.value) {
+                val myId = selfAccountId()
+                if (!payload.hostAccountId.isNullOrBlank()) {
+                    hostAccountId = payload.hostAccountId
+                    isHostParty = (payload.hostAccountId == myId)
+                }
+                payload.hostOnlyControl?.let { hostOnlyControl = it }
+                payload.maxMembers?.let { maxMembers = it.coerceIn(2, 10) }
+                payload.members?.let { incomingMembers ->
+                    if (myId != null && incomingMembers.none { it.memberId == myId } && !isHostParty && incomingMembers.isNotEmpty()) {
+                        // We are not on the authoritative member roster (e.g. rejected/full)
+                        if (incomingMembers.size >= maxMembers) {
+                            clearJamLocalState()
+                            SessionJamBridge.setError("Party is full")
+                            return
+                        }
+                    }
+                    partyMembers = incomingMembers
+                }
+                payload.queue?.let { incomingQ ->
+                    if (incomingQ.seq > partyQueue.seq) {
+                        partyQueue = incomingQ
+                    }
+                }
+                if (!payload.title.isNullOrBlank()) {
+                    activeJamTitle = payload.title
+                }
+                publishJamState()
+                if (payload.trackId.isNotBlank() && payload.trackId != "unknown") {
+                    val isScreenOn = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+                    engine.onEventReceived(
+                        sender = sender,
+                        payload = payload.copy(type = if (payload.isPlaying) "PLAY" else "TRACK"),
+                        timeStr = timeStr,
+                        metaSuffix = metaSuffix,
+                        isScreenOn = isScreenOn,
+                    )
+                }
+            }
+            return
+        }
+
         if (payload.type == ListenTogetherPayload.TYPE_END) {
             markPeerHeard()
             val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
             if (matchesJam && _jamActive.value) {
-                addLog("[$timeStr] Recv: END (jam=${payload.id})$metaSuffix")
-                clearJamLocalState()
+                val senderIsHost = hostAccountId.isNullOrBlank() || sender.equals(hostAccountId, ignoreCase = true)
+                if (senderIsHost || isHostParty) {
+                    addLog("[$timeStr] Recv: END (jam=${payload.id})$metaSuffix")
+                    clearJamLocalState()
+                }
             }
             return
         }
 
         if (payload.type == ListenTogetherPayload.TYPE_JOIN) {
             markPeerHeard()
-            val resolvedPeerName = runCatching {
-                recipientRepository?.getRecipientSync(threadAddress)?.displayName()
-            }.getOrNull()?.takeIf { it.isNotBlank() } ?: activePeerName ?: sender.take(12)
+            val resolvedPeerName = payload.senderName?.takeIf { it.isNotBlank() }
+                ?: runCatching { recipientRepository?.getRecipientSync(threadAddress)?.displayName() }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: activePeerName
+                ?: sender.take(12)
 
             val incomingJamId = payload.id ?: activeJamId ?: "jam"
+            if (incomingJamId in kickedJamIds) return
+            val senderAddr = runCatching { Address.Standard(AccountId(sender)) }.getOrNull() ?: threadAddress
+
+            if (_jamActive.value && isHostParty && activeJamId == incomingJamId) {
+                val alreadyMember = partyMembers.any { it.memberId == sender }
+                if (!alreadyMember && partyMembers.size >= maxMembers) {
+                    scope.launch(Dispatchers.IO) {
+                        sendPayloadToAddress(
+                            senderAddr,
+                            ListenTogetherPayload.kick(jamId = incomingJamId, targetMemberId = sender, seq = now, sentAtMs = now),
+                        )
+                    }
+                    return
+                }
+                synchronized(partyAddresses) {
+                    partyAddresses[sender] = senderAddr
+                    partyAddresses[threadAddress.address] = threadAddress
+                }
+                if (!alreadyMember) {
+                    partyMembers = partyMembers + PartyMember(
+                        memberId = sender,
+                        userId = sender,
+                        displayName = resolvedPeerName,
+                        isHost = false,
+                        connected = true,
+                        joinedAtMs = now,
+                        lastSeenMs = now,
+                    )
+                }
+                SessionJamBridge.appendActivity(PartyActivity(action = "joined", by = resolvedPeerName, atMs = now))
+                recordJamActivity()
+                publishJamState()
+                broadcastPartyStateAsync()
+                addLog("[$timeStr] Recv: JOIN into host jam=$incomingJamId from=$resolvedPeerName$metaSuffix")
+                return
+            }
+
             if (activeJamId != null && activeJamId != incomingJamId) {
                 engine.resetSyncState()
+            }
+            val myId = selfAccountId() ?: "self"
+            val myName = selfDisplayName()
+            synchronized(partyAddresses) {
+                partyAddresses[sender] = senderAddr
+                partyAddresses[threadAddress.address] = threadAddress
             }
             activeRecipientAddress = threadAddress
             activeJamId = incomingJamId
             activeJamTitle = payload.title ?: activeJamTitle ?: "Listen Together"
             activePeerName = resolvedPeerName
+            if (!isHostParty) {
+                isHostParty = hostAccountId == myId
+            }
+            if (partyMembers.isEmpty()) {
+                partyMembers = listOf(
+                    PartyMember(memberId = sender, userId = sender, displayName = resolvedPeerName, isHost = false, connected = true, joinedAtMs = now, lastSeenMs = now),
+                    PartyMember(memberId = myId, userId = myId, displayName = myName, isHost = isHostParty, connected = true, joinedAtMs = now, lastSeenMs = now),
+                )
+            }
+            SessionJamBridge.appendActivity(PartyActivity(action = "joined", by = resolvedPeerName, atMs = now))
             recordJamActivity()
             publishJamState()
             startPeerStatusTicker()
@@ -730,7 +1419,14 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             payload.type != ListenTogetherPayload.TYPE_TEST_REPORT
         ) {
             if (!_jamActive.value) {
-                // Ignore stale control packets if no jam is active.
+                return
+            }
+            val senderIsHost = !hostAccountId.isNullOrBlank() && sender.equals(hostAccountId, ignoreCase = true)
+            if (hostOnlyControl && isHostParty && !senderIsHost) {
+                broadcastPartyStateAsync()
+                return
+            }
+            if (hostOnlyControl && !isHostParty && !senderIsHost) {
                 return
             }
             recordJamActivity()
@@ -738,6 +1434,11 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
 
         if (activeRecipientAddress == null) {
             activeRecipientAddress = threadAddress
+        }
+        synchronized(partyAddresses) {
+            if (partyAddresses.isEmpty()) {
+                partyAddresses[threadAddress.address] = threadAddress
+            }
         }
 
         val isScreenOn = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true

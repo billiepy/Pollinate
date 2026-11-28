@@ -1241,12 +1241,25 @@ class SessionChatRepository @Inject constructor(
             return
         }
 
-        val jamId = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.US)
-        val wire = ListenTogetherPayload.JamInviteMessage(
-            jamId = jamId,
+        val selfId = loginStateRepository.getLocalNumber().orEmpty()
+        val selfName = runCatching {
+            recipientRepository.getSelf()?.displayName()
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: context.getString(R.string.you)
+        val created = SessionJamBridge.createParty(
+            conversationIds = listOf(conversationId),
             title = title.ifBlank { "Listen Together" },
-        ).toWireMessage()
-        sendSessionTextPayload(address, wire)
+            maxMembers = 5,
+        )
+        if (created.isFailure) {
+            val jamId = UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.US)
+            val wire = ListenTogetherPayload.JamInviteMessage(
+                jamId = jamId,
+                title = title.ifBlank { "Listen Together" },
+                hostAccountId = selfId,
+                hostName = selfName,
+            ).toWireMessage()
+            sendSessionTextPayload(address, wire)
+        }
     }
 
     private suspend fun sendSessionTextPayload(address: Address.Conversable, payloadText: String) {

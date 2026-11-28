@@ -225,6 +225,15 @@ class ReceivedMessageProcessor @Inject constructor(
                     )
                     return
                 }
+                if (body != null && body.startsWith(org.thoughtcrime.securesms.listentogether.ListenTogetherPayload.PREFIX_JAM1) && !message.isSenderSelf) {
+                    org.thoughtcrime.securesms.listentogether.ListenTogetherManager.onJamInviteReceived(
+                        context = this@ReceivedMessageProcessor.context,
+                        threadAddress = threadAddress,
+                        sender = message.sender ?: threadAddress.address,
+                        sentTimestampMs = message.sentTimestamp ?: System.currentTimeMillis(),
+                        body = body,
+                    )
+                }
 
                 if (message.isSenderSelf &&
                     message.sentTimestamp != null &&

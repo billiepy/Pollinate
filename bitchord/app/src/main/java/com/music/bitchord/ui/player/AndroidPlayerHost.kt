@@ -207,9 +207,19 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override val party: StateFlow<PartyUi> by lazy {
-        ListenTogether.state
-            .map { it.toPartyUi() }
-            .stateIn(scope, SharingStarted.Eagerly, ListenTogether.state.value.toPartyUi())
+        combine(ListenTogether.state, SessionJamBridge.state) { legacy, jam ->
+            if (jam.active) {
+                PartyUi(
+                    inParty = true,
+                    controlsLocked = jam.controlsLocked,
+                    members = jam.members,
+                    you = jam.you,
+                    code = jam.inviteCode ?: jam.jamId,
+                )
+            } else {
+                legacy.toPartyUi()
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, ListenTogether.state.value.toPartyUi())
     }
 
     override suspend fun translateLyrics(

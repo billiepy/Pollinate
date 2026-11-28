@@ -1,5 +1,8 @@
 package org.thoughtcrime.securesms.listentogether
 
+import com.music.bitchord.data.listentogether.PartyMember
+import com.music.bitchord.data.listentogether.PartyQueue
+import com.music.bitchord.data.listentogether.PartyTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -111,5 +114,54 @@ class ListenTogetherPayloadTest {
         )
         assertEquals(join, ListenTogetherPayload.fromJson(join.toJson()))
         assertEquals("", ListenTogetherPayload.formatFriendlyMessagePreview(ListenTogetherPayload.PREFIX_LT1 + join.toJson()))
+    }
+
+    @Test
+    fun partyRolesQueuePolicyKickLeaveAndCodeRoundTrip() {
+        val hostId = "05" + "a".repeat(64)
+        val guestId = "05" + "b".repeat(64)
+        val formatted = ListenTogetherPayload.formatJamCode("JAM901", hostId)
+        assertEquals("JAM901:$hostId", formatted)
+        assertEquals("JAM901" to hostId, ListenTogetherPayload.parseJamCode(formatted))
+        assertNull(ListenTogetherPayload.parseJamCode("not-a-valid-code"))
+
+        val members = listOf(
+            PartyMember(memberId = hostId, userId = hostId, displayName = "Host", isHost = true, connected = true),
+            PartyMember(memberId = guestId, userId = guestId, displayName = "Guest", isHost = false, connected = true),
+        )
+        val queue = PartyQueue(
+            seq = 10L,
+            index = 0,
+            items = listOf(PartyTrack(videoId = "trk1", title = "Song One", artist = "Artist One", durationMs = 200_000L)),
+        )
+
+        val partyState = ListenTogetherPayload.partyState(
+            jamId = "JAM901",
+            title = "Evening Mix",
+            hostAccountId = hostId,
+            hostOnlyControl = true,
+            maxMembers = 6,
+            members = members,
+            queue = queue,
+            trackId = "trk1",
+            positionMs = 45_000L,
+            isPlaying = true,
+            anchorMs = 1_700_000_000_000L,
+            seq = 11L,
+            sentAtMs = 1_700_000_000_001L,
+        )
+        assertEquals(partyState, ListenTogetherPayload.fromJson(partyState.toJson()))
+
+        val policy = ListenTogetherPayload.controlPolicy(jamId = "JAM901", hostOnlyControl = true, maxMembers = 6, seq = 12L, sentAtMs = 13L)
+        assertEquals(policy, ListenTogetherPayload.fromJson(policy.toJson()))
+
+        val queueUpdate = ListenTogetherPayload.queueUpdate(jamId = "JAM901", queue = queue, seq = 14L, sentAtMs = 15L)
+        assertEquals(queueUpdate, ListenTogetherPayload.fromJson(queueUpdate.toJson()))
+
+        val kick = ListenTogetherPayload.kick(jamId = "JAM901", targetMemberId = guestId, seq = 16L, sentAtMs = 17L)
+        assertEquals(kick, ListenTogetherPayload.fromJson(kick.toJson()))
+
+        val leave = ListenTogetherPayload.leave(jamId = "JAM901", memberId = guestId, seq = 18L, sentAtMs = 19L)
+        assertEquals(leave, ListenTogetherPayload.fromJson(leave.toJson()))
     }
 }

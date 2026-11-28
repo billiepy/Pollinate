@@ -849,6 +849,7 @@ class PlaybackService : MediaLibraryService() {
      */
     private var partySync: PartySync? = null
     @Volatile private var sessionJamRemoteLoadingId: String? = null
+    @Volatile private var sessionJamRemoteQueueApplying: Boolean = false
 
     private val sessionJamPlayerController = object : SessionJamBridge.PlayerController {
         override val isReady: Boolean
@@ -881,6 +882,17 @@ class PlaybackService : MediaLibraryService() {
 
         override fun setPlaybackSpeed(speed: Float) {
             player?.setPlaybackParameters(androidx.media3.common.PlaybackParameters(speed))
+        }
+
+        override fun currentQueueSnapshot(): Pair<List<com.music.bitchord.data.listentogether.PartyTrack>, Int> {
+            val p = player ?: return emptyList<com.music.bitchord.data.listentogether.PartyTrack>() to -1
+            val curIdx = p.currentMediaItemIndex
+            val curDur = p.duration.coerceAtLeast(0L)
+            val items = (0 until p.mediaItemCount).map { idx ->
+                val item = p.getMediaItemAt(idx)
+                item.toSong().toPartyTrack(if (idx == curIdx) curDur else 0L)
+            }
+            return items to curIdx
         }
 
         override fun loadTrack(
@@ -2087,6 +2099,80 @@ class PlaybackService : MediaLibraryService() {
                     wasInParty = inParty
                 }
         }
+        scope.launch {
+            var wasSessionJam = SessionJamBridge.state.value.active
+            var lastAppliedQueueSeq = 0L
+            SessionJamBridge.state.collect { jam ->
+                val active = jam.active
+                val exo = player
+                if (!wasSessionJam && active && exo != null) {
+                    if (!PartyPersonalQueueStash.hasStash()) {
+                        PartyPersonalQueueStash.stashFromPlayer(exo)
+                    }
+                    lastAppliedQueueSeq = jam.queue.seq
+                } else if (wasSessionJam && !active) {
+                    lastAppliedQueueSeq = 0L
+                    if (PartyPersonalQueueStash.hasStash() && exo != null) {
+                        val stashed = PartyPersonalQueueStash.load()
+                        PartyPersonalQueueStash.clear()
+                        if (stashed != null && stashed.songs.isNotEmpty()) {
+                            sessionJamRemoteQueueApplying = true
+                            try {
+                                exo.setMediaItems(
+                                    stashed.songs.map { it.toMediaItem() },
+                                    stashed.index.coerceIn(0, stashed.songs.lastIndex),
+                                    stashed.positionMs.coerceAtLeast(0L),
+                                )
+                                exo.prepare()
+                            } finally {
+                                sessionJamRemoteQueueApplying = false
+                            }
+                        }
+                    }
+                    rebuildBoundedContextAfterParty()
+                }
+                if (active && exo != null && jam.queue.seq > lastAppliedQueueSeq && jam.queue.items.isNotEmpty()) {
+                    lastAppliedQueueSeq = jam.queue.seq
+                    val desired = jam.queue.items
+                    val currentIds = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it).mediaId }
+                    if (currentIds != desired.map { it.videoId }) {
+                        val existingById = (0 until exo.mediaItemCount)
+                            .map { exo.getMediaItemAt(it) }
+                            .associateBy { it.mediaId }
+                        val mediaItems = desired.map { track ->
+                            existingById[track.videoId] ?: run {
+                                val sec = track.durationMs?.let { (it / 1000L).toInt() }?.takeIf { it > 0 }
+                                val durText = sec?.let { String.format(java.util.Locale.US, "%d:%02d", it / 60, it % 60) }
+                                Song(
+                                    videoId = track.videoId,
+                                    title = track.title.ifBlank { track.videoId },
+                                    artist = track.artist,
+                                    thumbnailUrl = track.thumbnailUrl,
+                                    durationText = durText,
+                                ).let { s ->
+                                    if (track.fromAutoplay) with(QueueCoordinator) { s.asQueueEntry(QueueTier.AUTOPLAY) } else s
+                                }.toMediaItem()
+                            }
+                        }
+                        val curMediaId = exo.currentMediaItem?.mediaId
+                        val curPos = exo.currentPosition.coerceAtLeast(0L)
+                        val targetIdx = desired.indexOfFirst { it.videoId == curMediaId }
+                            .takeIf { it >= 0 }
+                            ?: jam.queue.index.coerceIn(0, mediaItems.lastIndex)
+                        val keepPos = if (mediaItems.getOrNull(targetIdx)?.mediaId == curMediaId) curPos else 0L
+                        sessionJamRemoteQueueApplying = true
+                        try {
+                            sessionJamRemoteLoadingId = mediaItems.getOrNull(targetIdx)?.mediaId
+                            exo.setMediaItems(mediaItems, targetIdx, keepPos)
+                            exo.prepare()
+                        } finally {
+                            sessionJamRemoteQueueApplying = false
+                        }
+                    }
+                }
+                wasSessionJam = active
+            }
+        }
         loadAutoplayForCurrentTrack()
 
         // Only the analytics listener reports the format the audio renderer was
@@ -2149,7 +2235,14 @@ class PlaybackService : MediaLibraryService() {
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
         onShuffleRequest = ::toggleShuffleFromSession,
+        onSessionJamQueueChanged = ::notifySessionJamQueueChanged,
     ) { lastPublishedSubtitle }
+
+    private fun notifySessionJamQueueChanged() {
+        if (!SessionJamBridge.isJamActive || sessionJamRemoteQueueApplying) return
+        val (items, idx) = sessionJamPlayerController.currentQueueSnapshot()
+        SessionJamBridge.onLocalQueueChanged(items, idx)
+    }
 
     /**
      * The stream a Cast receiver can open for [item], or null when there is none
@@ -8947,6 +9040,7 @@ class PlaybackService : MediaLibraryService() {
         private val onQueueUndoRouteChanged: () -> Unit,
         /** Flips the app's own shuffle — the queue edit in [QueueShuffle]. */
         private val onShuffleRequest: () -> Unit,
+        private val onSessionJamQueueChanged: () -> Unit,
         private val getSubtitle: () -> String?,
     ) : ForwardingPlayer(player), CastSink {
 
@@ -9252,7 +9346,12 @@ class PlaybackService : MediaLibraryService() {
          * from a listener independently; this is what stops a surface from
          * appearing to work and then being silently overruled.
          */
-        private fun locked(): Boolean = ListenTogether.state.value.controlsLocked
+        private fun locked(): Boolean =
+            ListenTogether.state.value.controlsLocked || SessionJamBridge.controlsLocked
+
+        private fun notifySessionJamQueueChanged() {
+            onSessionJamQueueChanged.invoke()
+        }
 
         override fun play() {
             // Locked, this plays only here — the party carries on untouched and
@@ -9455,6 +9554,7 @@ class PlaybackService : MediaLibraryService() {
             onAutoMixInterruptingIntent()
             super.setMediaItems(mediaItems, startIndex, startPositionMs)
             if (SessionJamBridge.isJamActive) {
+                notifySessionJamQueueChanged()
                 val afterId = currentMediaItem?.mediaId ?: mediaItems.getOrNull(startIndex)?.mediaId
                 if (!afterId.isNullOrBlank()) {
                     SessionJamBridge.onUserTrack(afterId, startPositionMs.coerceAtLeast(0L))
@@ -9473,36 +9573,42 @@ class PlaybackService : MediaLibraryService() {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.addMediaItems(index, mediaItems)
+            notifySessionJamQueueChanged()
         }
 
         override fun addMediaItems(mediaItems: List<MediaItem>) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.addMediaItems(mediaItems)
+            notifySessionJamQueueChanged()
         }
 
         override fun removeMediaItem(index: Int) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.removeMediaItem(index)
+            notifySessionJamQueueChanged()
         }
 
         override fun removeMediaItems(fromIndex: Int, toIndex: Int) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.removeMediaItems(fromIndex, toIndex)
+            notifySessionJamQueueChanged()
         }
 
         override fun moveMediaItem(currentIndex: Int, newIndex: Int) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.moveMediaItem(currentIndex, newIndex)
+            notifySessionJamQueueChanged()
         }
 
         override fun moveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int) {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.moveMediaItems(fromIndex, toIndex, newIndex)
+            notifySessionJamQueueChanged()
         }
 
         override fun replaceMediaItems(
@@ -9513,12 +9619,14 @@ class PlaybackService : MediaLibraryService() {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.replaceMediaItems(fromIndex, toIndex, mediaItems)
+            notifySessionJamQueueChanged()
         }
 
         override fun clearMediaItems() {
             if (locked()) return
             onAutoMixInterruptingIntent()
             super.clearMediaItems()
+            notifySessionJamQueueChanged()
         }
 
         override fun getMediaMetadata(): MediaMetadata {
