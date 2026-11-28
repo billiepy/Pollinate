@@ -215,6 +215,16 @@ class ReceivedMessageProcessor @Inject constructor(
                     }
                     return
                 }
+                if (body != null && body.startsWith(org.thoughtcrime.securesms.bitchord.MessageEditProtocol.PREFIX_EDIT1)) {
+                    org.thoughtcrime.securesms.bitchord.MessageEditHandler.onEditReceived(
+                        context = this@ReceivedMessageProcessor.context,
+                        threadAddress = threadAddress,
+                        sender = message.sender,
+                        isSenderSelf = message.isSenderSelf,
+                        body = body,
+                    )
+                    return
+                }
 
                 if (message.isSenderSelf &&
                     message.sentTimestamp != null &&
@@ -324,6 +334,7 @@ class ReceivedMessageProcessor @Inject constructor(
         // the normal enveloped message (even though enveloped message can also contain reaction,
         // it's not used by anyone at the moment).
         if (messageId == null) {
+            if (message.reactions.isNullOrEmpty()) return@withThreadLock
             Log.d(TAG, "Handling reactions only message for community ${threadAddress.debugString}")
             messageId = requireNotNull(
                 messageDataProvider.getMessageID(

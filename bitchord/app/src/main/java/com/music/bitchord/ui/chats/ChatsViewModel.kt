@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.music.bitchord.data.chat.ChatFilter
 import com.music.bitchord.data.chat.ChatRepository
 import com.music.bitchord.data.chat.Conversation
+import com.music.bitchord.data.chat.DEFAULT_QUICK_REACTION_EMOJIS
 import com.music.bitchord.data.chat.DisappearingDuration
 import com.music.bitchord.data.chat.DisappearingMode
+import com.music.bitchord.data.chat.EmojiCategoryPage
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageReaction
 import com.music.bitchord.data.chat.MessageReply
@@ -58,6 +60,14 @@ class ChatsViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList(),
+        )
+
+    val quickReactionEmojis: StateFlow<List<String>> = repository
+        .observeQuickReactionEmojis()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = DEFAULT_QUICK_REACTION_EMOJIS,
         )
 
     val messageRequestCount: StateFlow<Int> = messageRequests
@@ -204,6 +214,31 @@ class ChatsViewModel(
             repository.setReaction(conversationId, messageId, reaction)
         }
     }
+
+    fun setReaction(conversationId: String, messageId: String, emoji: String) {
+        viewModelScope.launch {
+            repository.setReaction(conversationId, messageId, emoji)
+        }
+    }
+
+    suspend fun getEmojiPickerPages(): List<EmojiCategoryPage> =
+        repository.getEmojiPickerPages()
+
+    fun editMessage(conversationId: String, messageId: String, newText: String) {
+        viewModelScope.launch {
+            repository.editMessage(conversationId, messageId, newText)
+        }
+    }
+
+    fun forwardMessage(sourceConversationId: String, messageId: String, targetConversationIds: List<String>) {
+        if (targetConversationIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.forwardMessage(sourceConversationId, messageId, targetConversationIds)
+        }
+    }
+
+    suspend fun saveMediaAttachment(conversationId: String, messageId: String): Boolean =
+        repository.saveMediaAttachment(conversationId, messageId)
 
     fun toggleSaved(conversationId: String, messageId: String) {
         viewModelScope.launch {

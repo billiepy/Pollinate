@@ -381,6 +381,24 @@ class MmsDatabase @Inject constructor(
         }
     }
 
+    fun updateMessageBody(messageId: Long, newBody: String) {
+        writableDatabase.rawQuery(
+            "UPDATE $TABLE_NAME SET $BODY = ?1 WHERE $ID = ?2 RETURNING $THREAD_ID",
+            newBody,
+            messageId
+        ).use { cursor ->
+            if (cursor.moveToNext()) {
+                _changeNotification.tryEmit(
+                    MessageChanges(
+                        changeType = MessageChanges.ChangeType.Updated,
+                        id = MessageId(messageId, true),
+                        threadId = cursor.getLong(0)
+                    )
+                )
+            }
+        }
+    }
+
     private fun getLinkPreviews(
         cursor: Cursor,
         attachments: List<DatabaseAttachment>

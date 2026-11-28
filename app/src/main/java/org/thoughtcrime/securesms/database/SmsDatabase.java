@@ -418,6 +418,21 @@ public class SmsDatabase extends MessagingDatabase {
     }
   }
 
+  public void updateMessageBody(long messageId, String newBody) {
+    SQLiteDatabase db = getWritableDatabase();
+    try (final Cursor cursor = db.rawQuery("UPDATE " + TABLE_NAME + " SET " + BODY + " = ? " +
+            "WHERE " + ID + " = ? RETURNING " + THREAD_ID, newBody, messageId)) {
+      if (cursor.moveToNext()) {
+        long threadId = cursor.getLong(0);
+        changeNotification.tryEmit(new MessageChanges(
+                MessageChanges.ChangeType.Updated,
+                new MessageId(messageId, false),
+                threadId
+        ));
+      }
+    }
+  }
+
   protected @Nullable InsertResult insertMessageInbox(IncomingTextMessage message, long threadId, long type, long serverTimestamp) {
     boolean    unread     = (message.isSecureMessage() || message.isGroupMessage() || message.isUnreadCallMessage());
 

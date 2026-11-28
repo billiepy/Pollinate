@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlin.math.abs
@@ -30,6 +31,32 @@ enum class MessageReaction {
     EXCLAMATION,
     QUESTION,
 }
+
+@Immutable
+data class ReactionChip(
+    val emoji: String,
+    val count: Int = 1,
+    val isFromMe: Boolean = false,
+)
+
+@Immutable
+data class EmojiCategoryPage(
+    val title: String,
+    val emojis: List<String>,
+)
+
+val DEFAULT_QUICK_REACTION_EMOJIS: List<String> = listOf("❤️", "👍", "👎", "😂", "😢", "🙏")
+
+fun defaultEmojiPickerPages(): List<EmojiCategoryPage> = listOf(
+    EmojiCategoryPage(
+        title = "Smileys & People",
+        emojis = listOf("❤️", "👍", "👎", "😂", "😢", "🙏", "🔥", "🎉", "👏", "😍", "🥳", "🤔", "😮", "😎", "🤯", "😭"),
+    ),
+    EmojiCategoryPage(
+        title = "Music & Symbols",
+        emojis = listOf("🎵", "🎶", "🎧", "🎸", "🎹", "🥁", "🎤", "💿", "🔊", "✨", "💯", "⚡", "👀", "🙌", "🤝", "🫶"),
+    ),
+)
 
 /**
  * Delivery receipt shown under the last outgoing message.
@@ -216,12 +243,15 @@ data class Message(
     val replyTo: MessageReply? = null,
     val reaction: MessageReaction? = null,
     val reactionEmoji: String? = null,
+    val reactions: List<ReactionChip> = emptyList(),
     val deliveryStatus: DeliveryStatus? = null,
     val isSaved: Boolean = false,
     val senderId: String? = null,
     val expiresInMs: Long = 0L,
     val mediaSummary: String? = null,
     val canDeleteForEveryone: Boolean = false,
+    val isEdited: Boolean = false,
+    val canEdit: Boolean = false,
 )
 
 /**
@@ -253,9 +283,15 @@ interface ChatRepository {
     suspend fun deleteConversation(conversationId: String)
     suspend fun deleteConversations(conversationIds: Set<String>)
     suspend fun markConversationsAsRead(conversationIds: Set<String>)
+    fun observeQuickReactionEmojis(): Flow<List<String>> = flowOf(DEFAULT_QUICK_REACTION_EMOJIS)
+    suspend fun getEmojiPickerPages(): List<EmojiCategoryPage> = defaultEmojiPickerPages()
     suspend fun setReaction(conversationId: String, messageId: String, reaction: MessageReaction)
+    suspend fun setReaction(conversationId: String, messageId: String, emoji: String) {}
     suspend fun toggleSaved(conversationId: String, messageId: String)
     suspend fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean = false)
+    suspend fun editMessage(conversationId: String, messageId: String, newText: String): Boolean = false
+    suspend fun forwardMessage(sourceConversationId: String, messageId: String, targetConversationIds: List<String>) {}
+    suspend fun saveMediaAttachment(conversationId: String, messageId: String): Boolean = false
     suspend fun sendMediaAttachment(
         conversationId: String,
         uriString: String,
@@ -896,17 +932,90 @@ class FakeChatRepository : ChatRepository {
         messageId: String,
         reaction: MessageReaction,
     ) {
+        val emoji = when (reaction) {
+            MessageReaction.HEART -> "❤️"
+            MessageReaction.THUMBS_UP -> "👍"
+            MessageReaction.THUMBS_DOWN -> "👎"
+            MessageReaction.HAHA -> "😂"
+            MessageReaction.EXCLAMATION -> "❗"
+            MessageReaction.QUESTION -> "❓"
+        }
+        setReaction(conversationId, messageId, emoji)
+    }
+
+    override suspend fun setReaction(conversationId: String, messageId: String, emoji: String) {
         messagesFlow.update { all ->
             val thread = all[conversationId] ?: return@update all
             val updated = thread.map { msg ->
                 if (msg.id == messageId) {
-                    val next = if (msg.reaction == reaction) null else reaction
-                    msg.copy(reaction = next)
+                    val existing = msg.reactions.toMutableList()
+                    val idx = existing.indexOfFirst { it.emoji == emoji && it.isFromMe }
+                    if (idx >= 0) {
+                        val chip = existing[idx]
+                        if (chip.count <= 1) existing.removeAt(idx)
+                        else existing[idx] = chip.copy(count = chip.count - 1, isFromMe = false)
+                    } else {
+                        val anyIdx = existing.indexOfFirst { it.emoji == emoji }
+                        if (anyIdx >= 0) {
+                            val chip = existing[anyIdx]
+                            existing[anyIdx] = chip.copy(count = chip.count + 1, isFromMe = true)
+                        } else {
+                            existing.add(ReactionChip(emoji = emoji, count = 1, isFromMe = true))
+                        }
+                    }
+                    msg.copy(
+                        reactionEmoji = existing.firstOrNull { it.isFromMe }?.emoji,
+                        reactions = existing,
+                    )
                 } else {
                     msg
                 }
             }
             all + (conversationId to updated)
+        }
+    }
+
+    override suspend fun editMessage(conversationId: String, messageId: String, newText: String): Boolean {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty()) return false
+        var edited = false
+        messagesFlow.update { all ->
+            val thread = all[conversationId] ?: return@update all
+            val updated = thread.map { msg ->
+                if (msg.id == messageId && msg.isFromMe && msg.type is MessageType.Text) {
+                    edited = true
+                    msg.copy(type = MessageType.Text(trimmed), isEdited = true)
+                } else {
+                    msg
+                }
+            }
+            all + (conversationId to updated)
+        }
+        return edited
+    }
+
+    override suspend fun forwardMessage(
+        sourceConversationId: String,
+        messageId: String,
+        targetConversationIds: List<String>,
+    ) {
+        val source = messagesFlow.value[sourceConversationId]?.firstOrNull { it.id == messageId } ?: return
+        targetConversationIds.distinct().forEach { targetId ->
+            when (val t = source.type) {
+                is MessageType.Text -> sendTextMessage(targetId, t.text)
+                is MessageType.LinkPreview -> sendTextMessage(targetId, t.url)
+                is MessageType.SongCard -> sendSongCard(targetId, t.title, t.artist, t.mediaId, t.durationMs, t.thumbUrl)
+                is MessageType.JamInvite -> sendJamInvite(targetId, t.title)
+                is MessageType.Media -> sendMediaAttachment(
+                    conversationId = targetId,
+                    uriString = t.uri,
+                    mimeType = t.mimeType,
+                    fileName = t.fileName,
+                    isVoiceNote = t.kind == MediaAttachmentKind.AUDIO,
+                    durationMs = t.durationMs,
+                    caption = t.caption,
+                )
+            }
         }
     }
 

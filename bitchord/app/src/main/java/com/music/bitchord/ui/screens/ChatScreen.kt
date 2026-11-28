@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,19 +88,28 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +136,8 @@ import com.music.bitchord.ui.chats.ChatHeaderBlurBackdrop
 import com.music.bitchord.ui.chats.ChatsViewModel
 import com.music.bitchord.ui.chats.ComposerAttachGlassMenu
 import com.music.bitchord.ui.chats.DeleteMessageDialog
+import com.music.bitchord.ui.chats.ForwardMessageGlassSheet
+import com.music.bitchord.ui.chats.FullEmojiPickerSheet
 import com.music.bitchord.ui.chats.ListenTogetherPlaceholderSheet
 import com.music.bitchord.ui.chats.MessageInfoDialog
 import com.music.bitchord.ui.chats.MessageLongPressOverlay
@@ -187,7 +200,10 @@ fun ChatScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var playingMessageId by remember { mutableStateOf<String?>(null) }
     var replyingTo by remember { mutableStateOf<Message?>(null) }
+    var editingMessage by remember { mutableStateOf<Message?>(null) }
     var menuMessage by remember { mutableStateOf<Message?>(null) }
+    var emojiPickerMessage by remember { mutableStateOf<Message?>(null) }
+    var forwardMessageTarget by remember { mutableStateOf<Message?>(null) }
     var deleteCandidateMessage by remember { mutableStateOf<Message?>(null) }
     var infoMessage by remember { mutableStateOf<Message?>(null) }
     var fullscreenMedia by remember { mutableStateOf<MessageType.Media?>(null) }
@@ -195,6 +211,8 @@ fun ChatScreen(
     var showJamSheet by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
     val playbackSnapshot by SessionJamBridge.playbackSnapshot.collectAsStateWithLifecycle()
+    val quickReactionEmojis by viewModel.quickReactionEmojis.collectAsStateWithLifecycle()
+    val allConversations by viewModel.conversations.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -340,17 +358,25 @@ fun ChatScreen(
         val text = draft.trim()
         if (text.isNotEmpty()) {
             haptics.play(Haptic.Tap)
-            val reply = replyingTo?.let { target ->
-                MessageReply(
-                    senderName = target.senderName,
-                    preview = messagePreviewText(target),
-                    quotedMessageId = target.id,
-                )
+            val editing = editingMessage
+            if (editing != null) {
+                viewModel.editMessage(conversationId, editing.id, text)
+                editingMessage = null
+                draft = ""
+                showAttachMenu = false
+            } else {
+                val reply = replyingTo?.let { target ->
+                    MessageReply(
+                        senderName = target.senderName,
+                        preview = messagePreviewText(target),
+                        quotedMessageId = target.id,
+                    )
+                }
+                viewModel.sendMessage(conversationId, text, replyTo = reply)
+                draft = ""
+                replyingTo = null
+                showAttachMenu = false
             }
-            viewModel.sendMessage(conversationId, text, replyTo = reply)
-            draft = ""
-            replyingTo = null
-            showAttachMenu = false
         }
     }
 
@@ -435,6 +461,8 @@ fun ChatScreen(
 
     DeleteMessageDialog(
         message = deleteCandidateMessage,
+        hazeState = chatHaze,
+        backdrop = chatBackdrop,
         onDeleteForMe = { target ->
             haptics.play(Haptic.Select)
             viewModel.deleteMessage(conversationId, target.id, forEveryone = false)
@@ -444,6 +472,33 @@ fun ChatScreen(
             viewModel.deleteMessage(conversationId, target.id, forEveryone = true)
         },
         onDismiss = { deleteCandidateMessage = null },
+    )
+
+    FullEmojiPickerSheet(
+        visible = emojiPickerMessage != null,
+        hazeState = chatHaze,
+        backdrop = chatBackdrop,
+        loadPages = { viewModel.getEmojiPickerPages() },
+        onSelectEmoji = { emoji ->
+            val target = emojiPickerMessage ?: return@FullEmojiPickerSheet
+            haptics.play(Haptic.Select)
+            viewModel.setReaction(conversationId, target.id, emoji)
+        },
+        onDismiss = { emojiPickerMessage = null },
+    )
+
+    ForwardMessageGlassSheet(
+        message = forwardMessageTarget,
+        conversations = allConversations,
+        hazeState = chatHaze,
+        backdrop = chatBackdrop,
+        onForward = { targetIds ->
+            val target = forwardMessageTarget ?: return@ForwardMessageGlassSheet
+            haptics.play(Haptic.Select)
+            viewModel.forwardMessage(conversationId, target.id, targetIds)
+            statusNotice = if (targetIds.size == 1) "Forwarded" else "Forwarded to ${targetIds.size} chats"
+        },
+        onDismiss = { forwardMessageTarget = null },
     )
 
     fullscreenMedia?.let { media ->
@@ -514,10 +569,29 @@ fun ChatScreen(
                             playbackSnapshot.mediaId == card.mediaId &&
                             playbackSnapshot.isPlaying
                     } ?: (playingMessageId == msg.id),
+                    onTap = {
+                        haptics.play(Haptic.Tap)
+                        showAttachMenu = false
+                        menuMessage = msg
+                    },
                     onLongPress = {
                         haptics.play(Haptic.Select)
                         showAttachMenu = false
                         menuMessage = msg
+                    },
+                    onSwipeReply = {
+                        haptics.play(Haptic.Select)
+                        editingMessage = null
+                        replyingTo = msg
+                    },
+                    onSwipeThresholdHaptic = {
+                        haptics.play(Haptic.Select)
+                    },
+                    onQuoteClick = { quotedId ->
+                        val targetIdx = messages.indexOfFirst { it.id == quotedId }
+                        if (targetIdx >= 0) {
+                            scope.launch { listState.animateScrollToItem(targetIdx) }
+                        }
                     },
                     onReactionTap = {
                         haptics.play(Haptic.Tap)
@@ -632,6 +706,11 @@ fun ChatScreen(
                 onSend = sendDraft,
                 replyingTo = replyingTo,
                 onClearReply = { replyingTo = null },
+                editingMessage = editingMessage,
+                onClearEdit = {
+                    editingMessage = null
+                    draft = ""
+                },
                 showAttachMenu = showAttachMenu,
                 onToggleAttachMenu = {
                     haptics.play(Haptic.Tap)
@@ -744,16 +823,22 @@ fun ChatScreen(
 
             MessageLongPressOverlay(
                 message = menuMessage,
+                quickEmojis = quickReactionEmojis,
                 hazeState = chatHaze,
                 backdrop = chatBackdrop,
                 onDismiss = { menuMessage = null },
-                onSelectReaction = { reaction ->
+                onSelectEmoji = { emoji ->
                     val target = menuMessage ?: return@MessageLongPressOverlay
                     haptics.play(Haptic.Select)
-                    viewModel.setReaction(conversationId, target.id, reaction)
+                    viewModel.setReaction(conversationId, target.id, emoji)
+                },
+                onOpenEmojiPicker = { target ->
+                    haptics.play(Haptic.Tap)
+                    emojiPickerMessage = target
                 },
                 onReply = { target ->
                     haptics.play(Haptic.Tap)
+                    editingMessage = null
                     replyingTo = target
                 },
                 onCopy = { target ->
@@ -761,10 +846,22 @@ fun ChatScreen(
                     clipboard.setText(AnnotatedString(messagePreviewText(target)))
                     statusNotice = "Copied"
                 },
+                onForward = { target ->
+                    haptics.play(Haptic.Tap)
+                    forwardMessageTarget = target
+                },
+                onEdit = { target ->
+                    haptics.play(Haptic.Tap)
+                    replyingTo = null
+                    editingMessage = target
+                    draft = (target.type as? MessageType.Text)?.text.orEmpty()
+                },
                 onSave = { target ->
                     haptics.play(Haptic.Tap)
-                    viewModel.toggleSaved(conversationId, target.id)
-                    statusNotice = if (target.isSaved) "Removed from Saved" else "Saved"
+                    scope.launch {
+                        val saved = viewModel.saveMediaAttachment(conversationId, target.id)
+                        statusNotice = if (saved) "Saved" else "Unable to save attachment"
+                    }
                 },
                 onInfo = { target ->
                     haptics.play(Haptic.Tap)
@@ -779,12 +876,14 @@ fun ChatScreen(
                         message = msg,
                         isLastInGroup = true,
                         isSongPlaying = playingMessageId == msg.id,
+                        onTap = {},
                         onLongPress = {},
                         onReactionTap = {},
                         onToggleSongPlay = {},
                         onToggleJamJoin = {},
                         onMediaClick = {},
                         onLinkClick = {},
+                        onQuoteClick = {},
                     )
                 },
             )
@@ -908,7 +1007,11 @@ private fun MessageBubbleRow(
     isLastInGroup: Boolean,
     receiptLabel: String?,
     isSongPlaying: Boolean,
+    onTap: () -> Unit,
     onLongPress: () -> Unit,
+    onSwipeReply: () -> Unit,
+    onSwipeThresholdHaptic: () -> Unit,
+    onQuoteClick: (String) -> Unit,
     onReactionTap: () -> Unit,
     onToggleSongPlay: () -> Unit,
     onToggleJamJoin: () -> Unit,
@@ -916,67 +1019,142 @@ private fun MessageBubbleRow(
     onLinkClick: (MessageType.LinkPreview) -> Unit,
 ) {
     val showGroupSender = isGroupThread && !message.isFromMe
+    val hasReactions = message.reactions.isNotEmpty() ||
+        message.reaction != null ||
+        !message.reactionEmoji.isNullOrBlank()
     val topSpacing = when {
-        message.reaction != null || !message.reactionEmoji.isNullOrBlank() -> 14.dp
+        hasReactions -> 16.dp
         isFirstInGroup -> 8.dp
         else -> 3.dp
     }
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val swipeOffset = remember(message.id) { Animatable(0f) }
+    val maxDragPx = with(density) { 74.dp.toPx() }
+    val triggerPx = with(density) { 48.dp.toPx() }
+    var thresholdReached by remember(message.id) { mutableStateOf(false) }
 
-    Column(
-        horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = topSpacing),
+            .padding(top = topSpacing)
+            .pointerInput(message.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = { thresholdReached = false },
+                    onDragEnd = {
+                        val shouldReply = thresholdReached || swipeOffset.value >= triggerPx
+                        thresholdReached = false
+                        if (shouldReply) onSwipeReply()
+                        scope.launch { swipeOffset.animateTo(0f, tween(180)) }
+                    },
+                    onDragCancel = {
+                        thresholdReached = false
+                        scope.launch { swipeOffset.animateTo(0f, tween(180)) }
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        val next = (swipeOffset.value + dragAmount).coerceIn(0f, maxDragPx)
+                        if (next > 0f || swipeOffset.value > 0f) {
+                            change.consume()
+                            scope.launch { swipeOffset.snapTo(next) }
+                        }
+                        if (!thresholdReached && next >= triggerPx) {
+                            thresholdReached = true
+                            onSwipeThresholdHaptic()
+                        } else if (thresholdReached && next < triggerPx * 0.7f) {
+                            thresholdReached = false
+                        }
+                    },
+                )
+            },
     ) {
-        if (showGroupSender && isFirstInGroup) {
-            Text(
-                text = message.senderName,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = GROUP_AVATAR_SLOT + BUBBLE_TAIL_WIDTH + 6.dp, bottom = 3.dp),
-            )
+        val swipeProgress = (swipeOffset.value / triggerPx).coerceIn(0f, 1f)
+        if (swipeOffset.value > 2f) {
+            val blue = imessageBlue()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .size(32.dp)
+                    .graphicsLayer {
+                        val scale = 0.65f + (0.40f * swipeProgress)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = swipeProgress
+                    }
+                    .clip(CircleShape)
+                    .background(
+                        if (swipeProgress >= 1f) blue
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                    ),
+            ) {
+                Icon(
+                    imageVector = SfIcons.Reply,
+                    contentDescription = "Reply",
+                    tint = if (swipeProgress >= 1f) Color.White else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
 
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start,
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start,
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(swipeOffset.value.toInt(), 0) },
         ) {
-            if (showGroupSender) {
-                Box(
-                    contentAlignment = Alignment.BottomStart,
-                    modifier = Modifier.width(GROUP_AVATAR_SLOT),
-                ) {
-                    if (isLastInGroup) {
-                        Avatar(
-                            seed = message.senderName,
-                            size = 26.dp,
-                        )
-                    }
-                }
+            if (showGroupSender && isFirstInGroup) {
+                Text(
+                    text = message.senderName,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = GROUP_AVATAR_SLOT + BUBBLE_TAIL_WIDTH + 6.dp, bottom = 3.dp),
+                )
             }
 
-            MessageBubbleContentBox(
-                message = message,
-                isLastInGroup = isLastInGroup,
-                isSongPlaying = isSongPlaying,
-                onLongPress = onLongPress,
-                onReactionTap = onReactionTap,
-                onToggleSongPlay = onToggleSongPlay,
-                onToggleJamJoin = onToggleJamJoin,
-                onMediaClick = onMediaClick,
-                onLinkClick = onLinkClick,
-            )
-        }
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (showGroupSender) {
+                    Box(
+                        contentAlignment = Alignment.BottomStart,
+                        modifier = Modifier.width(GROUP_AVATAR_SLOT),
+                    ) {
+                        if (isLastInGroup) {
+                            Avatar(
+                                seed = message.senderName,
+                                size = 26.dp,
+                            )
+                        }
+                    }
+                }
 
-        if (receiptLabel != null) {
-            Text(
-                text = receiptLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp, end = BUBBLE_TAIL_WIDTH + 4.dp),
-            )
+                MessageBubbleContentBox(
+                    message = message,
+                    isLastInGroup = isLastInGroup,
+                    isSongPlaying = isSongPlaying,
+                    onTap = onTap,
+                    onLongPress = onLongPress,
+                    onReactionTap = onReactionTap,
+                    onToggleSongPlay = onToggleSongPlay,
+                    onToggleJamJoin = onToggleJamJoin,
+                    onMediaClick = onMediaClick,
+                    onLinkClick = onLinkClick,
+                    onQuoteClick = onQuoteClick,
+                )
+            }
+
+            if (receiptLabel != null) {
+                Text(
+                    text = receiptLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 3.dp, end = BUBBLE_TAIL_WIDTH + 4.dp),
+                )
+            }
         }
     }
 }
@@ -987,16 +1165,19 @@ private fun MessageBubbleContentBox(
     message: Message,
     isLastInGroup: Boolean,
     isSongPlaying: Boolean,
+    onTap: () -> Unit,
     onLongPress: () -> Unit,
     onReactionTap: () -> Unit,
     onToggleSongPlay: () -> Unit,
     onToggleJamJoin: () -> Unit,
     onMediaClick: (MessageType.Media) -> Unit,
     onLinkClick: (MessageType.LinkPreview) -> Unit,
+    onQuoteClick: (String) -> Unit,
 ) {
     val dark = isChatDarkTheme()
     val isNeutralCard = message.type is MessageType.SongCard || message.type is MessageType.JamInvite
     val blue = imessageBlue()
+    val uriHandler = LocalUriHandler.current
     val receivedNeutralBg = if (dark) Color(0xFF262629) else Color(0xFFE9E9EB)
     val cardNeutralBg = if (dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
 
@@ -1016,9 +1197,13 @@ private fun MessageBubbleContentBox(
     } else {
         textColor.copy(alpha = 0.76f)
     }
+    val linkColor = if (message.isFromMe && !isNeutralCard) Color.White else blue
     val bubbleShape = remember(message.isFromMe, isLastInGroup) {
         MessageBubbleShape(isFromMe = message.isFromMe, isLastInGroup = isLastInGroup)
     }
+    val hasReactions = message.reactions.isNotEmpty() ||
+        message.reaction != null ||
+        !message.reactionEmoji.isNullOrBlank()
 
     Box(
         modifier = Modifier.widthIn(max = MAX_BUBBLE_WIDTH),
@@ -1037,7 +1222,7 @@ private fun MessageBubbleContentBox(
                     } else Modifier,
                 )
                 .combinedClickable(
-                    onClick = {},
+                    onClick = onTap,
                     onLongClick = onLongPress,
                 )
                 .padding(
@@ -1049,20 +1234,40 @@ private fun MessageBubbleContentBox(
         ) {
             Column {
                 if (message.replyTo != null) {
+                    val quotedId = message.replyTo.quotedMessageId
                     QuotedReplyHeader(
                         reply = message.replyTo,
                         isFromMe = message.isFromMe && !isNeutralCard,
                         textColor = textColor,
+                        onClick = if (quotedId != null) {
+                            { onQuoteClick(quotedId) }
+                        } else null,
                     )
                     Spacer(Modifier.height(6.dp))
                 }
                 when (val content = message.type) {
-                    is MessageType.Text -> Text(
-                        text = content.text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = textColor,
-                        lineHeight = 20.sp,
-                    )
+                    is MessageType.Text -> {
+                        val linked = remember(content.text, linkColor) {
+                            buildLinkifiedText(content.text, linkColor) { url ->
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                        }
+                        Text(
+                            text = linked,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = textColor,
+                            lineHeight = 20.sp,
+                        )
+                        if (message.isEdited) {
+                            Text(
+                                text = "Edited",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = secondaryColor,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
                     is MessageType.SongCard -> SongCardBubbleContent(
                         card = content,
                         isPlaying = isSongPlaying,
@@ -1094,8 +1299,9 @@ private fun MessageBubbleContentBox(
             }
         }
 
-        if (message.reaction != null || !message.reactionEmoji.isNullOrBlank()) {
+        if (hasReactions) {
             MessageReactionCornerPill(
+                reactions = message.reactions,
                 reaction = message.reaction,
                 reactionEmoji = message.reactionEmoji,
                 onClick = onReactionTap,
@@ -1103,10 +1309,51 @@ private fun MessageBubbleContentBox(
                     .align(if (message.isFromMe) Alignment.TopStart else Alignment.TopEnd)
                     .offset(
                         x = if (message.isFromMe) (-6).dp else 6.dp,
-                        y = (-11).dp,
+                        y = (-12).dp,
                     ),
             )
         }
+    }
+}
+
+private fun buildLinkifiedText(
+    raw: String,
+    linkColor: Color,
+    onOpenUrl: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
+    val matcher = android.util.Patterns.WEB_URL.matcher(raw)
+    var lastEnd = 0
+    val linkStyle = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline,
+        ),
+    )
+    while (matcher.find()) {
+        val start = matcher.start()
+        val end = matcher.end()
+        if (start > lastEnd) {
+            append(raw.substring(lastEnd, start))
+        }
+        val token = raw.substring(start, end)
+        val url = if (token.startsWith("http://", ignoreCase = true) || token.startsWith("https://", ignoreCase = true)) {
+            token
+        } else {
+            "https://$token"
+        }
+        withLink(
+            LinkAnnotation.Url(
+                url = url,
+                styles = linkStyle,
+                linkInteractionListener = { onOpenUrl(url) },
+            ),
+        ) {
+            append(token)
+        }
+        lastEnd = end
+    }
+    if (lastEnd < raw.length) {
+        append(raw.substring(lastEnd))
     }
 }
 
@@ -1115,6 +1362,7 @@ private fun QuotedReplyHeader(
     reply: MessageReply,
     isFromMe: Boolean,
     textColor: Color,
+    onClick: (() -> Unit)? = null,
 ) {
     val containerColor = if (isFromMe) {
         Color.White.copy(alpha = 0.16f)
@@ -1127,6 +1375,7 @@ private fun QuotedReplyHeader(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(containerColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1430,6 +1679,8 @@ private fun ChatInputArea(
     onSend: () -> Unit,
     replyingTo: Message?,
     onClearReply: () -> Unit,
+    editingMessage: Message?,
+    onClearEdit: () -> Unit,
     showAttachMenu: Boolean,
     onToggleAttachMenu: () -> Unit,
     onAttachCamera: () -> Unit,
@@ -1523,7 +1774,51 @@ private fun ChatInputArea(
             }
         }
 
-        if (replyingTo != null) {
+        if (editingMessage != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .chatGlassSurface(shape = RoundedCornerShape(16.dp), hazeState = hazeState)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(26.dp)
+                        .clip(CircleShape)
+                        .background(blue),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Editing message",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = blue,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = messagePreviewText(editingMessage),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = SfIcons.Close,
+                    contentDescription = "Cancel edit",
+                    tint = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClearEdit)
+                        .padding(2.dp),
+                )
+            }
+        } else if (replyingTo != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

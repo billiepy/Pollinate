@@ -166,6 +166,11 @@ class SessionChatRepositoryOrderTest {
             pathManager = mockk(relaxed = true),
             clearDataUtils = mockk(relaxed = true),
             disappearingMessages = mockk(relaxed = true),
+            lokiMessageDatabase = mockk(relaxed = true),
+            recentEmojiPageModel = mockk(relaxed = true),
+            communityApiExecutor = mockk(relaxed = true),
+            addReactionApiFactory = mockk(relaxed = true),
+            deleteReactionApiFactory = mockk(relaxed = true),
         )
 
         val convoId = "dummy-direct:test"
