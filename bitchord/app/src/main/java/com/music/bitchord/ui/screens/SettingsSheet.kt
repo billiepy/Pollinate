@@ -443,6 +443,9 @@ fun SettingsScreen(
     val chatSettings by remember(chatRepo) {
         chatRepo.observeSettings()
     }.collectAsStateWithLifecycle(initialValue = ChatSettingsState())
+    val chatStarredMessages by remember(chatRepo) {
+        chatRepo.observeStarredMessages()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val blockedContacts = remember(chatConversations) {
         chatConversations.filter { it.isBlocked }
     }
@@ -519,6 +522,7 @@ fun SettingsScreen(
 
                 MergedChatSettingsSection(
                     blockedCount = blockedContacts.size,
+                    starredCount = chatStarredMessages.size,
                     settings = chatSettings,
                     onOpenDestination = { dest ->
                         val nav = ChatBackend.settingsNavigator
@@ -2319,9 +2323,13 @@ fun SettingsScreen(
         destination = activeChatSheet,
         settings = chatSettings,
         blockedContacts = blockedContacts,
+        starredMessages = chatStarredMessages,
         appVersion = version,
         onUnblock = { id ->
             scrobbleScope.launch { chatRepo.unblockConversation(id) }
+        },
+        onUnstar = { cid, mid ->
+            scrobbleScope.launch { chatRepo.toggleStarred(cid, mid) }
         },
         onDismiss = { activeChatSheet = null },
     )

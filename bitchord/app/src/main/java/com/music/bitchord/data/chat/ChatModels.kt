@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -62,9 +63,33 @@ fun defaultEmojiPickerPages(): List<EmojiCategoryPage> = listOf(
  * Delivery receipt shown under the last outgoing message.
  */
 enum class DeliveryStatus {
+    SENDING,
     SENT,
-    DELIVERED,
     READ,
+    FAILED,
+}
+
+object BubbleStatusMapper {
+    /**
+     * Maps raw Session MessageRecord flags to the Stage H bubble status icon.
+     * Session has no delivered receipt: READ is shown ONLY when read receipts
+     * are enabled on both sides (our setting is on AND a read receipt arrived).
+     */
+    fun mapOutgoingStatus(
+        isFailed: Boolean,
+        isSyncFailed: Boolean,
+        isPending: Boolean,
+        isSending: Boolean,
+        isSent: Boolean,
+        isRead: Boolean,
+        ourReadReceiptsEnabled: Boolean,
+    ): DeliveryStatus? = when {
+        isFailed || isSyncFailed -> DeliveryStatus.FAILED
+        isPending || isSending -> DeliveryStatus.SENDING
+        ourReadReceiptsEnabled && isRead -> DeliveryStatus.READ
+        isSent || isRead -> DeliveryStatus.SENT
+        else -> DeliveryStatus.SENDING
+    }
 }
 
 /**
@@ -149,7 +174,175 @@ data class Conversation(
     val disappearingMode: DisappearingMode = DisappearingMode.OFF,
     val disappearingDuration: DisappearingDuration = DisappearingDuration.H1,
     val notificationLevel: NotificationLevel = if (isMuted) NotificationLevel.MUTED else NotificationLevel.ALL,
+    val memberCount: Int = participants.size,
+    val communityDescription: String? = null,
+    val isAdmin: Boolean = false,
+    val canWrite: Boolean = true,
+    val canDeleteAnyMessage: Boolean = false,
+    val canBanUsers: Boolean = false,
+    val wallpaperId: String = "default",
 )
+
+@Immutable
+data class MediaAlbumItem(
+    val kind: MediaAttachmentKind,
+    val uri: String,
+    val thumbnailUri: String? = null,
+    val mimeType: String = "",
+    val fileName: String = "",
+    val fileSizeBytes: Long = 0L,
+    val attachmentId: Long? = null,
+    val isPendingDownload: Boolean = false,
+    val isDownloadFailed: Boolean = false,
+    val isUploading: Boolean = false,
+    val isExpired: Boolean = false,
+)
+
+@Immutable
+data class EmbeddedLinkPreview(
+    val url: String,
+    val title: String,
+    val description: String = "",
+    val domain: String = "",
+    val thumbnailUri: String? = null,
+)
+
+@Immutable
+data class MediaUploadRequest(
+    val uriString: String,
+    val mimeType: String? = null,
+    val fileName: String? = null,
+    val isVoiceNote: Boolean = false,
+    val durationMs: Long = 0L,
+)
+
+@Immutable
+data class StarredMessageItem(
+    val conversationId: String,
+    val conversationName: String,
+    val message: Message,
+)
+
+@Immutable
+data class ConversationMediaItem(
+    val id: String,
+    val messageId: String,
+    val uri: String,
+    val thumbnailUri: String? = null,
+    val kind: MediaAttachmentKind,
+    val mimeType: String = "",
+    val fileName: String = "",
+    val fileSizeBytes: Long = 0L,
+    val durationMs: Long = 0L,
+    val timestampMs: Long = 0L,
+    val dateLabel: String = "",
+    val senderName: String = "",
+    val attachmentId: Long? = null,
+)
+
+@Immutable
+data class ConversationLinkItem(
+    val id: String,
+    val messageId: String,
+    val url: String,
+    val title: String,
+    val domain: String,
+    val senderName: String,
+    val timestampMs: Long = 0L,
+    val dateLabel: String = "",
+)
+
+@Immutable
+data class ConversationMediaTabs(
+    val media: List<ConversationMediaItem> = emptyList(),
+    val links: List<ConversationLinkItem> = emptyList(),
+    val docs: List<ConversationMediaItem> = emptyList(),
+    val voice: List<ConversationMediaItem> = emptyList(),
+)
+
+enum class GroupMemberRole {
+    ADMIN,
+    STANDARD,
+    PENDING,
+    FAILED,
+}
+
+@Immutable
+data class GroupMemberItem(
+    val id: String,
+    val name: String,
+    val isAdmin: Boolean = false,
+    val isMe: Boolean = false,
+    val role: GroupMemberRole = if (isAdmin) GroupMemberRole.ADMIN else GroupMemberRole.STANDARD,
+    val statusText: String? = null,
+)
+
+@Immutable
+data class MentionCandidate(
+    val accountId: String,
+    val displayName: String,
+    val isAdmin: Boolean = false,
+    val isAllMention: Boolean = false,
+)
+
+@Immutable
+data class AudioPlaybackSnapshot(
+    val activeMessageId: String? = null,
+    val uri: String? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1.0f,
+)
+
+@Immutable
+data class UnreadOpenSnapshot(
+    val unreadCount: Int = 0,
+    val firstUnreadMessageId: String? = null,
+    val firstUnreadTimestampMs: Long = 0L,
+)
+
+@Immutable
+data class ChatWallpaperOption(
+    val id: String,
+    val label: String,
+    val isSolid: Boolean,
+    val colorsHex: List<Long>,
+)
+
+val DEFAULT_CHAT_WALLPAPERS: List<ChatWallpaperOption> = listOf(
+    ChatWallpaperOption("default", "Default", isSolid = true, colorsHex = listOf(0xFF0A0A0C)),
+    ChatWallpaperOption("indigo_glow", "Midnight Indigo", isSolid = false, colorsHex = listOf(0xFF10132A, 0xFF090B14)),
+    ChatWallpaperOption("emerald_depth", "Deep Emerald", isSolid = false, colorsHex = listOf(0xFF0A241E, 0xFF070F0D)),
+    ChatWallpaperOption("warm_plum", "Velvet Plum", isSolid = false, colorsHex = listOf(0xFF281226, 0xFF0D0810)),
+    ChatWallpaperOption("ocean_dusk", "Ocean Dusk", isSolid = false, colorsHex = listOf(0xFF0D2134, 0xFF080E16)),
+    ChatWallpaperOption("sunset_amber", "Obsidian Amber", isSolid = false, colorsHex = listOf(0xFF26170D, 0xFF0E0907)),
+    ChatWallpaperOption("solid_slate", "Slate", isSolid = true, colorsHex = listOf(0xFF161A20)),
+    ChatWallpaperOption("solid_forest", "Forest", isSolid = true, colorsHex = listOf(0xFF101C16)),
+    ChatWallpaperOption("solid_navy", "Navy", isSolid = true, colorsHex = listOf(0xFF101626)),
+    ChatWallpaperOption("solid_burgundy", "Burgundy", isSolid = true, colorsHex = listOf(0xFF221116)),
+)
+
+object ForwardAndStarLogic {
+    fun buildForwardPayloads(messages: List<Message>): List<String> =
+        messages.mapNotNull { msg ->
+            when (val t = msg.type) {
+                is MessageType.Text -> t.text
+                is MessageType.LinkPreview -> t.url
+                is MessageType.SongCard -> "${t.title} — ${t.artist}"
+                is MessageType.JamInvite -> "Join Jam: ${t.title} (${t.inviteCode})"
+                is MessageType.CommunityInvite -> "Join community ${t.name}: ${t.url}"
+                is MessageType.Media -> t.caption?.takeIf { it.isNotBlank() } ?: t.fileName.ifBlank { "[Media]" }
+                is MessageType.MediaAlbum -> t.caption?.takeIf { it.isNotBlank() } ?: "[${t.items.size} items]"
+            }.takeIf { it.isNotBlank() }
+        }
+
+    fun toggleStar(starredIds: Set<String>, messageId: String): Pair<Set<String>, Boolean> {
+        val nowStarred = messageId !in starredIds
+        val next = if (nowStarred) starredIds + messageId else starredIds - messageId
+        return next to nowStarred
+    }
+}
 
 private fun dummyAccountId(seed: String): String {
     val hex = "0123456789abcdef"
@@ -206,6 +399,20 @@ sealed interface MessageType {
         val caption: String? = null,
         val isPendingDownload: Boolean = false,
         val isUploading: Boolean = false,
+        val attachmentId: Long? = null,
+        val isDownloadFailed: Boolean = false,
+        val isExpired: Boolean = false,
+        val waveform: List<Float> = emptyList(),
+    ) : MessageType
+
+    data class MediaAlbum(
+        val items: List<MediaAlbumItem>,
+        val caption: String? = null,
+    ) : MessageType
+
+    data class CommunityInvite(
+        val name: String,
+        val url: String,
     ) : MessageType
 }
 
@@ -252,6 +459,9 @@ data class Message(
     val canDeleteForEveryone: Boolean = false,
     val isEdited: Boolean = false,
     val canEdit: Boolean = false,
+    val isStarred: Boolean = isSaved,
+    val isSenderAdmin: Boolean = false,
+    val linkPreview: EmbeddedLinkPreview? = null,
 )
 
 /**
@@ -315,6 +525,57 @@ interface ChatRepository {
     suspend fun leaveConversation(conversationId: String)
     suspend fun updateDisplayName(name: String): Result<Unit> = Result.success(Unit)
     suspend fun clearAccountData(clearNetwork: Boolean = false): Result<Unit> = Result.success(Unit)
+    suspend fun resendMessage(conversationId: String, messageId: String): Result<Unit> = Result.success(Unit)
+    suspend fun retryMediaDownload(conversationId: String, messageId: String, attachmentId: Long? = null): Result<Unit> = Result.success(Unit)
+    suspend fun sendMediaAttachments(
+        conversationId: String,
+        attachments: List<MediaUploadRequest>,
+        caption: String? = null,
+        replyTo: MessageReply? = null,
+    ) {
+        attachments.forEachIndexed { idx, req ->
+            sendMediaAttachment(
+                conversationId = conversationId,
+                uriString = req.uriString,
+                mimeType = req.mimeType,
+                fileName = req.fileName,
+                isVoiceNote = req.isVoiceNote,
+                durationMs = req.durationMs,
+                caption = if (idx == 0) caption else null,
+                replyTo = if (idx == 0) replyTo else null,
+            )
+        }
+    }
+    suspend fun forwardMessages(
+        sourceConversationId: String,
+        messageIds: List<String>,
+        targetConversationIds: List<String>,
+    ) {
+        messageIds.forEach { msgId ->
+            forwardMessage(sourceConversationId, msgId, targetConversationIds)
+        }
+    }
+    suspend fun toggleStarred(conversationId: String, messageId: String) = toggleSaved(conversationId, messageId)
+    fun observeStarredMessages(): Flow<List<StarredMessageItem>> = flowOf(emptyList())
+    suspend fun captureOpenUnreadSnapshot(conversationId: String): UnreadOpenSnapshot = UnreadOpenSnapshot()
+    fun observeConversationMediaTabs(conversationId: String): Flow<ConversationMediaTabs> = flowOf(ConversationMediaTabs())
+    suspend fun setConversationWallpaper(conversationId: String, wallpaperId: String) {}
+    fun observeGroupMembers(conversationId: String): Flow<List<GroupMemberItem>> = flowOf(emptyList())
+    suspend fun updateGroupName(conversationId: String, newName: String): Result<Unit> = Result.success(Unit)
+    suspend fun updateGroupPhoto(conversationId: String, uriString: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Group photo update not configured"))
+    suspend fun addGroupMembers(conversationId: String, memberIds: List<String>): Result<Unit> = Result.success(Unit)
+    suspend fun removeGroupMembers(conversationId: String, memberIds: List<String>, removeMessages: Boolean = false): Result<Unit> = Result.success(Unit)
+    suspend fun promoteGroupAdmins(conversationId: String, memberIds: List<String>): Result<Unit> = Result.success(Unit)
+    suspend fun demoteGroupAdmins(conversationId: String, memberIds: List<String>): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Session Groups v2 does not support demoting admins"))
+    suspend fun deleteGroup(conversationId: String): Result<Unit> = Result.success(Unit)
+    suspend fun declineGroupInvite(conversationId: String): Result<Unit> = Result.success(Unit)
+    suspend fun inviteToCommunity(conversationId: String, contactIds: List<String>): Result<Unit> = Result.success(Unit)
+    suspend fun banCommunityUser(conversationId: String, senderId: String, deleteAllMessages: Boolean = false): Result<Unit> = Result.success(Unit)
+    fun observeMentionCandidates(conversationId: String, query: String): Flow<List<MentionCandidate>> = flowOf(emptyList())
+    fun onTypingStarted(conversationId: String) {}
+    fun onTypingStopped(conversationId: String) {}
 }
 
 /**
@@ -561,7 +822,7 @@ object DummyChatStore {
                 senderName = "You",
                 isFromMe = true,
                 type = MessageType.Text("Queueing the top three for our evening session"),
-                deliveryStatus = DeliveryStatus.DELIVERED,
+                deliveryStatus = DeliveryStatus.SENT,
             ),
             Message(
                 id = "ct7",
@@ -754,6 +1015,18 @@ interface ChatMediaBridge {
         scope: kotlinx.coroutines.CoroutineScope,
         context: android.content.Context,
     ): VoiceRecordingSession?
+    fun observeAudioPlayback(): StateFlow<AudioPlaybackSnapshot> =
+        MutableStateFlow(AudioPlaybackSnapshot())
+    fun toggleVoicePlayback(
+        messageId: String,
+        uriString: String,
+        attachmentId: Long? = null,
+        durationMs: Long = 0L,
+    ) {}
+    fun seekVoicePlayback(positionMs: Long) {}
+    fun setVoicePlaybackSpeed(speed: Float) {}
+    suspend fun fetchLinkPreview(url: String): EmbeddedLinkPreview? = null
+    suspend fun extractWaveform(uriString: String): List<Float> = emptyList()
 }
 
 /**
@@ -1006,6 +1279,12 @@ class FakeChatRepository : ChatRepository {
                 is MessageType.LinkPreview -> sendTextMessage(targetId, t.url)
                 is MessageType.SongCard -> sendSongCard(targetId, t.title, t.artist, t.mediaId, t.durationMs, t.thumbUrl)
                 is MessageType.JamInvite -> sendJamInvite(targetId, t.title)
+                is MessageType.CommunityInvite -> sendTextMessage(targetId, t.url)
+                is MessageType.MediaAlbum -> sendMediaAttachments(
+                    conversationId = targetId,
+                    attachments = t.items.map { MediaUploadRequest(it.uri, it.mimeType, it.fileName) },
+                    caption = t.caption,
+                )
                 is MessageType.Media -> sendMediaAttachment(
                     conversationId = targetId,
                     uriString = t.uri,
@@ -1023,11 +1302,122 @@ class FakeChatRepository : ChatRepository {
         messagesFlow.update { all ->
             val thread = all[conversationId] ?: return@update all
             val updated = thread.map { msg ->
-                if (msg.id == messageId) msg.copy(isSaved = !msg.isSaved) else msg
+                if (msg.id == messageId) {
+                    val next = !(msg.isStarred || msg.isSaved)
+                    msg.copy(isSaved = next, isStarred = next)
+                } else {
+                    msg
+                }
             }
             all + (conversationId to updated)
         }
     }
+
+    override fun observeStarredMessages(): Flow<List<StarredMessageItem>> =
+        combine(conversationsFlow, messagesFlow) { convs, msgs ->
+            val nameMap = convs.associateBy({ it.id }, { it.name })
+            msgs.entries.flatMap { (cid, thread) ->
+                thread.filter { it.isStarred || it.isSaved }.map { msg ->
+                    StarredMessageItem(
+                        conversationId = cid,
+                        conversationName = nameMap[cid] ?: cid,
+                        message = msg,
+                    )
+                }
+            }.sortedByDescending { it.message.timestampMs }
+        }
+
+    override suspend fun setConversationWallpaper(conversationId: String, wallpaperId: String) {
+        conversationsFlow.update { list ->
+            list.map { if (it.id == conversationId) it.copy(wallpaperId = wallpaperId) else it }
+        }
+    }
+
+    override fun observeConversationMediaTabs(conversationId: String): Flow<ConversationMediaTabs> =
+        messagesFlow.map { all ->
+            val thread = all[conversationId].orEmpty()
+            val media = mutableListOf<ConversationMediaItem>()
+            val docs = mutableListOf<ConversationMediaItem>()
+            val voice = mutableListOf<ConversationMediaItem>()
+            val links = mutableListOf<ConversationLinkItem>()
+            thread.forEach { m ->
+                when (val t = m.type) {
+                    is MessageType.Media -> {
+                        val item = ConversationMediaItem(
+                            id = m.id,
+                            messageId = m.id,
+                            uri = t.uri,
+                            thumbnailUri = t.thumbnailUri,
+                            kind = t.kind,
+                            mimeType = t.mimeType,
+                            fileName = t.fileName,
+                            fileSizeBytes = t.fileSizeBytes,
+                            durationMs = t.durationMs,
+                            timestampMs = m.timestampMs,
+                            dateLabel = m.dayLabel.orEmpty(),
+                            senderName = m.senderName,
+                            attachmentId = t.attachmentId,
+                        )
+                        when (t.kind) {
+                            MediaAttachmentKind.PHOTO, MediaAttachmentKind.VIDEO, MediaAttachmentKind.GIF -> media.add(item)
+                            MediaAttachmentKind.FILE -> docs.add(item)
+                            MediaAttachmentKind.AUDIO -> voice.add(item)
+                        }
+                    }
+                    is MessageType.MediaAlbum -> {
+                        t.items.forEachIndexed { idx, a ->
+                            media.add(
+                                ConversationMediaItem(
+                                    id = "${m.id}_$idx",
+                                    messageId = m.id,
+                                    uri = a.uri,
+                                    thumbnailUri = a.thumbnailUri,
+                                    kind = a.kind,
+                                    mimeType = a.mimeType,
+                                    fileName = a.fileName,
+                                    fileSizeBytes = a.fileSizeBytes,
+                                    timestampMs = m.timestampMs,
+                                    dateLabel = m.dayLabel.orEmpty(),
+                                    senderName = m.senderName,
+                                    attachmentId = a.attachmentId,
+                                )
+                            )
+                        }
+                    }
+                    is MessageType.LinkPreview -> {
+                        links.add(
+                            ConversationLinkItem(
+                                id = m.id,
+                                messageId = m.id,
+                                url = t.url,
+                                title = t.title,
+                                domain = t.domain,
+                                senderName = m.senderName,
+                                timestampMs = m.timestampMs,
+                                dateLabel = m.dayLabel.orEmpty(),
+                            )
+                        )
+                    }
+                    else -> {
+                        m.linkPreview?.let { lp ->
+                            links.add(
+                                ConversationLinkItem(
+                                    id = m.id,
+                                    messageId = m.id,
+                                    url = lp.url,
+                                    title = lp.title,
+                                    domain = lp.domain,
+                                    senderName = m.senderName,
+                                    timestampMs = m.timestampMs,
+                                    dateLabel = m.dayLabel.orEmpty(),
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            ConversationMediaTabs(media = media, links = links, docs = docs, voice = voice)
+        }
 
     override suspend fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean) {
         messagesFlow.update { all ->
@@ -1147,7 +1537,7 @@ class FakeChatRepository : ChatRepository {
             dayLabel = "Today",
             timestampLabel = "Now",
             type = MessageType.Text("Created \"$groupName\""),
-            deliveryStatus = DeliveryStatus.DELIVERED,
+            deliveryStatus = DeliveryStatus.SENT,
         )
         conversationsFlow.update { list -> listOf(conversation) + list }
         messagesFlow.update { all -> all + (id to listOf(initialMessage)) }
@@ -1276,7 +1666,7 @@ class FakeChatRepository : ChatRepository {
             isFromMe = true,
             type = type,
             replyTo = replyTo,
-            deliveryStatus = DeliveryStatus.DELIVERED,
+            deliveryStatus = DeliveryStatus.SENT,
         )
         messagesFlow.update { all ->
             val current = all[conversationId].orEmpty()

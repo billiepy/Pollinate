@@ -16,3 +16,15 @@ This file records behaviors from BitChord's central WebSocket/HTTP Listen Togeth
 
 4. **Session RTT Availability Before Active Peer Contact**
    - When idle on the Listen Together screen before any jam exchange has taken place, Session does not maintain a persistent game/sync socket to compute sub-second peer RTT, so the top-bar ping pill displays `"Session"` until `LT1 PING/PONG` exchanges begin inside a jam (at which point live Session RTT in `ms` is displayed).
+
+---
+
+# Stage H Blockers & Session Platform Constraints
+
+1. **Demoting a Closed Group (Groups v2) Admin Without Removal**
+   - In `libsession-util-android` (`network.loki.messenger.libsession_util.util.GroupMember`), all admins hold the group's shared Ed25519 admin private key (`groupIdentitySeed`). Once promoted and accepted (`PROMOTION_ACCEPTED`), `libsession_util` exposes `setPromoted()` and `setRemoved(...)`, with **no API to demote an admin back to a standard member** without removing them from the group and re-inviting as a standard member (per Session's cryptographic group protocol).
+   - **UI behavior**: `ChatDetailsSheet` provides Promote and Remove controls and surfaces a clear unsupported message when Demote is tapped (`SessionChatRepository.demoteGroupAdmins` returns an `UnsupportedOperationException`).
+
+2. **Fine-Grained Per-Byte Attachment Download Percentage**
+   - Session's `AttachmentDownloadJob` + `AttachmentDatabase` track discrete `AttachmentState` (`DONE`, `DOWNLOADING`, `PENDING`, `FAILED`, `EXPIRED`) rather than streaming per-byte progress callbacks into the database.
+   - **UI behavior**: Attachments in `PENDING`/`DOWNLOADING` display a spinning progress badge (`"Downloading…"` / `"Sending…"`), and `FAILED` attachments expose a tap-to-retry action wired to `AttachmentDownloadHandler.retryFailedAttachments`.

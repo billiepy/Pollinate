@@ -234,6 +234,9 @@ class FullAndNameOnlyNotificationHandler @Inject constructor(
         // Build out all new messages and reactions
         val newMessages =
             mmsSmsDatabase.getIncomingMessagesSorted(threadId, threadLastSeen)
+                .filterNot {
+                    org.thoughtcrime.securesms.listentogether.ListenTogetherPayload.isHiddenControlMessage(it.body)
+                }
         val newReactions = if (threadAddress is Address.Community) {
             // No reactions for communities are notified...
             emptyList()
@@ -350,6 +353,9 @@ class FullAndNameOnlyNotificationHandler @Inject constructor(
         Log.d(TAG, "threadId=$threadId: notifyType=MENTIONS ")
 
         val allNewMessages = mmsSmsDatabase.getIncomingMessagesSorted(threadId, threadLastSeen)
+            .filterNot {
+                org.thoughtcrime.securesms.listentogether.ListenTogetherPayload.isHiddenControlMessage(it.body)
+            }
             .filter { MentionUtilities.mentionsMe(it.body, recipientRepository) }
 
         if (allNewMessages.isEmpty()) {
@@ -390,7 +396,9 @@ class FullAndNameOnlyNotificationHandler @Inject constructor(
                     0L
                 )
             )
-        ).lastOrNull()
+        ).lastOrNull {
+            !org.thoughtcrime.securesms.listentogether.ListenTogetherPayload.isHiddenControlMessage(it.body)
+        }
 
         if (newMessage == null) {
             Log.d(TAG, "threadId=$threadId: no new message request messages — cancelling notification")

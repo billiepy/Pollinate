@@ -171,6 +171,18 @@ class SessionChatRepositoryOrderTest {
             communityApiExecutor = mockk(relaxed = true),
             addReactionApiFactory = mockk(relaxed = true),
             deleteReactionApiFactory = mockk(relaxed = true),
+            resendMessageUtilities = mockk(relaxed = true),
+            attachmentDownloadHandlerFactory = mockk(relaxed = true),
+            groupManagerV2 = mockk(relaxed = true),
+            openGroupManager = mockk(relaxed = true),
+            mediaDatabase = mockk(relaxed = true),
+            typingStatusSender = mockk(relaxed = true),
+            groupDatabase = mockk(relaxed = true),
+            attachmentProcessor = mockk(relaxed = true),
+            serverApiExecutor = mockk(relaxed = true),
+            fileUploadApiFactory = mockk(relaxed = true),
+            localEncryptedFileOutputStreamFactory = mockk(relaxed = true),
+            json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
         )
 
         val convoId = "dummy-direct:test"

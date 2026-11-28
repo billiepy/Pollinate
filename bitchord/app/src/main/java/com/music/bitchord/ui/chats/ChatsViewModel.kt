@@ -6,14 +6,20 @@ import androidx.lifecycle.viewModelScope
 import com.music.bitchord.data.chat.ChatFilter
 import com.music.bitchord.data.chat.ChatRepository
 import com.music.bitchord.data.chat.Conversation
+import com.music.bitchord.data.chat.ConversationMediaTabs
 import com.music.bitchord.data.chat.DEFAULT_QUICK_REACTION_EMOJIS
 import com.music.bitchord.data.chat.DisappearingDuration
 import com.music.bitchord.data.chat.DisappearingMode
 import com.music.bitchord.data.chat.EmojiCategoryPage
+import com.music.bitchord.data.chat.GroupMemberItem
+import com.music.bitchord.data.chat.MediaUploadRequest
+import com.music.bitchord.data.chat.MentionCandidate
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageReaction
 import com.music.bitchord.data.chat.MessageReply
 import com.music.bitchord.data.chat.NotificationLevel
+import com.music.bitchord.data.chat.StarredMessageItem
+import com.music.bitchord.data.chat.UnreadOpenSnapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -135,10 +141,37 @@ class ChatsViewModel(
     fun observeConversation(conversationId: String): Flow<Conversation?> =
         conversations.map { list -> list.firstOrNull { it.id == conversationId } }
 
+    private val _initialUnreadSnapshots = MutableStateFlow<Map<String, UnreadOpenSnapshot>>(emptyMap())
+
+    val starredMessages: StateFlow<List<StarredMessageItem>> = repository.observeStarredMessages()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
+
+    fun observeInitialUnreadSnapshot(conversationId: String): Flow<UnreadOpenSnapshot> =
+        _initialUnreadSnapshots.map { it[conversationId] ?: UnreadOpenSnapshot() }
+
+    fun observeConversationMediaTabs(conversationId: String): Flow<ConversationMediaTabs> =
+        repository.observeConversationMediaTabs(conversationId)
+
+    fun observeGroupMembers(conversationId: String): Flow<List<GroupMemberItem>> =
+        repository.observeGroupMembers(conversationId)
+
+    fun observeMentionCandidates(conversationId: String, query: String): Flow<List<MentionCandidate>> =
+        repository.observeMentionCandidates(conversationId, query)
+
     fun openConversation(conversationId: String) {
         viewModelScope.launch {
+            val snap = repository.captureOpenUnreadSnapshot(conversationId)
+            _initialUnreadSnapshots.value = _initialUnreadSnapshots.value + (conversationId to snap)
             repository.markAsRead(conversationId)
         }
+    }
+
+    fun clearInitialUnreadSnapshot(conversationId: String) {
+        _initialUnreadSnapshots.value = _initialUnreadSnapshots.value - conversationId
     }
 
     fun togglePinned(conversationId: String) {
@@ -237,6 +270,13 @@ class ChatsViewModel(
         }
     }
 
+    fun forwardMessages(sourceConversationId: String, messageIds: List<String>, targetConversationIds: List<String>) {
+        if (messageIds.isEmpty() || targetConversationIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.forwardMessages(sourceConversationId, messageIds, targetConversationIds)
+        }
+    }
+
     suspend fun saveMediaAttachment(conversationId: String, messageId: String): Boolean =
         repository.saveMediaAttachment(conversationId, messageId)
 
@@ -244,6 +284,99 @@ class ChatsViewModel(
         viewModelScope.launch {
             repository.toggleSaved(conversationId, messageId)
         }
+    }
+
+    fun toggleStarred(conversationId: String, messageId: String) {
+        viewModelScope.launch {
+            repository.toggleStarred(conversationId, messageId)
+        }
+    }
+
+    fun resendMessage(conversationId: String, messageId: String) {
+        viewModelScope.launch {
+            repository.resendMessage(conversationId, messageId)
+        }
+    }
+
+    fun retryMediaDownload(conversationId: String, messageId: String, attachmentId: Long? = null) {
+        viewModelScope.launch {
+            repository.retryMediaDownload(conversationId, messageId, attachmentId)
+        }
+    }
+
+    fun sendMediaAttachments(
+        conversationId: String,
+        attachments: List<MediaUploadRequest>,
+        caption: String? = null,
+        replyTo: MessageReply? = null,
+    ) {
+        viewModelScope.launch {
+            repository.sendMediaAttachments(conversationId, attachments, caption, replyTo)
+        }
+    }
+
+    fun setConversationWallpaper(conversationId: String, wallpaperId: String) {
+        viewModelScope.launch {
+            repository.setConversationWallpaper(conversationId, wallpaperId)
+        }
+    }
+
+    fun updateGroupName(conversationId: String, newName: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.updateGroupName(conversationId, newName)) }
+    }
+
+    fun updateGroupPhoto(conversationId: String, uriString: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.updateGroupPhoto(conversationId, uriString)) }
+    }
+
+    fun addGroupMembers(conversationId: String, memberIds: List<String>, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.addGroupMembers(conversationId, memberIds)) }
+    }
+
+    fun removeGroupMembers(
+        conversationId: String,
+        memberIds: List<String>,
+        removeMessages: Boolean = false,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch { onResult(repository.removeGroupMembers(conversationId, memberIds, removeMessages)) }
+    }
+
+    fun promoteGroupAdmins(conversationId: String, memberIds: List<String>, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.promoteGroupAdmins(conversationId, memberIds)) }
+    }
+
+    fun demoteGroupAdmins(conversationId: String, memberIds: List<String>, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.demoteGroupAdmins(conversationId, memberIds)) }
+    }
+
+    fun deleteGroup(conversationId: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.deleteGroup(conversationId)) }
+    }
+
+    fun declineGroupInvite(conversationId: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.declineGroupInvite(conversationId)) }
+    }
+
+    fun inviteToCommunity(conversationId: String, contactIds: List<String>, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.inviteToCommunity(conversationId, contactIds)) }
+    }
+
+    fun banCommunityUser(
+        conversationId: String,
+        senderId: String,
+        deleteAllMessages: Boolean = false,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch { onResult(repository.banCommunityUser(conversationId, senderId, deleteAllMessages)) }
+    }
+
+    fun onTypingStarted(conversationId: String) {
+        repository.onTypingStarted(conversationId)
+    }
+
+    fun onTypingStopped(conversationId: String) {
+        repository.onTypingStopped(conversationId)
     }
 
     fun deleteMessage(conversationId: String, messageId: String, forEveryone: Boolean = false) {

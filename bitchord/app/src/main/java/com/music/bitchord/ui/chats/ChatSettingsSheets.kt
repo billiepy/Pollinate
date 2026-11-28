@@ -71,6 +71,7 @@ import com.music.bitchord.ui.screens.SettingsGroup
 import com.music.bitchord.ui.screens.SettingsRow
 
 enum class ChatSettingsDestination {
+    STARRED_MESSAGES,
     NOTIFICATIONS,
     PRIVACY,
     CONVERSATIONS,
@@ -264,10 +265,18 @@ fun EditProfileDialog(
 @Composable
 fun MergedChatSettingsSection(
     blockedCount: Int,
+    starredCount: Int = 0,
     settings: ChatSettingsState = ChatSettingsState(),
     onOpenDestination: (ChatSettingsDestination) -> Unit,
 ) {
     SettingsGroup(header = "Chat") {
+        SettingsRow(
+            icon = SfIcons.StarFill,
+            title = "Starred Messages",
+            value = if (starredCount > 0) starredCount.toString() else "None",
+            onClick = { onOpenDestination(ChatSettingsDestination.STARRED_MESSAGES) },
+        )
+        RowDivider()
         SettingsRow(
             icon = SfIcons.Bell,
             title = "Notifications",
@@ -407,8 +416,10 @@ fun ChatSettingsSubSheet(
     destination: ChatSettingsDestination?,
     settings: ChatSettingsState,
     blockedContacts: List<Conversation>,
+    starredMessages: List<com.music.bitchord.data.chat.StarredMessageItem> = emptyList(),
     appVersion: String,
     onUnblock: (String) -> Unit,
+    onUnstar: (conversationId: String, messageId: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
 ) {
     if (destination == null) return
@@ -439,6 +450,7 @@ fun ChatSettingsSubSheet(
             ) {
                 Text(
                     text = when (destination) {
+                        ChatSettingsDestination.STARRED_MESSAGES -> "Starred Messages"
                         ChatSettingsDestination.NOTIFICATIONS -> "Notifications"
                         ChatSettingsDestination.PRIVACY -> "Privacy"
                         ChatSettingsDestination.CONVERSATIONS -> "Conversations"
@@ -468,6 +480,50 @@ fun ChatSettingsSubSheet(
             Spacer(Modifier.height(12.dp))
 
             when (destination) {
+                ChatSettingsDestination.STARRED_MESSAGES -> {
+                    if (starredMessages.isEmpty()) {
+                        Text(
+                            text = "No starred messages yet. Tap & hold any message to Star it locally.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 18.dp),
+                        )
+                    } else {
+                        SettingsGroup(topSpacing = 0.dp) {
+                            starredMessages.forEachIndexed { idx, item ->
+                                val preview = when (val t = item.message.type) {
+                                    is com.music.bitchord.data.chat.MessageType.Text -> t.text
+                                    is com.music.bitchord.data.chat.MessageType.LinkPreview -> t.url
+                                    is com.music.bitchord.data.chat.MessageType.SongCard -> "${t.title} — ${t.artist}"
+                                    is com.music.bitchord.data.chat.MessageType.JamInvite -> "Jam: ${t.title}"
+                                    is com.music.bitchord.data.chat.MessageType.CommunityInvite -> "Community: ${t.name}"
+                                    is com.music.bitchord.data.chat.MessageType.Media -> t.caption?.takeIf { it.isNotBlank() } ?: t.fileName.ifBlank { t.kind.name.lowercase() }
+                                    is com.music.bitchord.data.chat.MessageType.MediaAlbum -> t.caption?.takeIf { it.isNotBlank() } ?: "${t.items.size} items"
+                                }
+                                SettingsRow(
+                                    icon = SfIcons.StarFill,
+                                    title = "${item.message.senderName} · ${item.conversationName}",
+                                    subtitle = preview,
+                                    trailing = {
+                                        Text(
+                                            text = "Unstar",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = blue,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onUnstar(item.conversationId, item.message.id) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(preview))
+                                    },
+                                )
+                                if (idx < starredMessages.lastIndex) RowDivider()
+                            }
+                        }
+                    }
+                }
                 ChatSettingsDestination.NOTIFICATIONS -> {
                     SettingsGroup(topSpacing = 0.dp) {
                         SettingsRow(

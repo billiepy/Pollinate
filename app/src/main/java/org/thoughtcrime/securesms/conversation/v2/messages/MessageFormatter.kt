@@ -228,6 +228,7 @@ class MessageFormatter @Inject constructor(
             else -> {
                 val friendly = org.thoughtcrime.securesms.listentogether.ListenTogetherPayload
                     .formatFriendlyMessagePreview(lastMessage.body)
+                if (friendly != null && friendly.isEmpty()) return ""
                 val text = friendly ?: replaceMmsAttachment(context, lastMessage, thread.recipient)
 
                 when {

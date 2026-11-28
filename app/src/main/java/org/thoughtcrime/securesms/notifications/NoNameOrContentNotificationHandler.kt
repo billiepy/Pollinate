@@ -132,6 +132,7 @@ class NoNameOrContentNotificationHandler @Inject constructor(
                         val messages = mmsSmsDatabase.getMessages(value.ids)
                             .filter { msg ->
                                 !msg.isOutgoing && !msg.isDeleted &&
+                                        !org.thoughtcrime.securesms.listentogether.ListenTogetherPayload.isHiddenControlMessage(msg.body) &&
                                         msg.dateSent > max(threadLastSeen, threadLastNotified) &&
                                         (notifyType != NotifyType.MENTIONS ||
                                                 mentionsMe(msg.body, recipientRepository))

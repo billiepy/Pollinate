@@ -114,6 +114,12 @@ class ListenTogetherPayloadTest {
         )
         assertEquals(join, ListenTogetherPayload.fromJson(join.toJson()))
         assertEquals("", ListenTogetherPayload.formatFriendlyMessagePreview(ListenTogetherPayload.PREFIX_LT1 + join.toJson()))
+        assertEquals(true, ListenTogetherPayload.isHiddenControlMessage(ListenTogetherPayload.PREFIX_LT1 + join.toJson()))
+        assertEquals(true, ListenTogetherPayload.isHiddenControlMessage("\u2063EDIT1:{\"target\":\"sms:1\",\"body\":\"hi\"}"))
+        assertEquals(false, ListenTogetherPayload.isHiddenControlMessage(jamWire))
+        assertEquals(false, ListenTogetherPayload.isHiddenControlMessage(songWire))
+        assertEquals("Jam invite", ListenTogetherPayload.formatFriendlyMessagePreview("${ListenTogetherPayload.PREFIX_JAM1}{malformed"))
+        assertEquals("Song", ListenTogetherPayload.formatFriendlyMessagePreview("${ListenTogetherPayload.PREFIX_SONG1}{malformed"))
     }
 
     @Test

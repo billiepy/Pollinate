@@ -1,6 +1,11 @@
 package com.music.bitchord.ui.chats
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,16 +48,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.music.bitchord.data.chat.Conversation
+import com.music.bitchord.data.chat.ConversationMediaItem
+import com.music.bitchord.data.chat.ConversationMediaTabs
+import com.music.bitchord.data.chat.DEFAULT_CHAT_WALLPAPERS
 import com.music.bitchord.data.chat.DisappearingDuration
 import com.music.bitchord.data.chat.DisappearingMode
+import com.music.bitchord.data.chat.GroupMemberItem
+import com.music.bitchord.data.chat.GroupMemberRole
+import com.music.bitchord.data.chat.MediaAttachmentKind
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageType
 import com.music.bitchord.data.chat.NotificationLevel
@@ -79,12 +95,28 @@ private val SharedMediaGradients = listOf(
 internal fun ChatDetailsSheet(
     conversation: Conversation?,
     messages: List<Message>,
+    mediaTabs: ConversationMediaTabs = ConversationMediaTabs(),
+    groupMembers: List<GroupMemberItem> = emptyList(),
+    allConversations: List<Conversation> = emptyList(),
+    starredCount: Int = 0,
     onDismiss: () -> Unit,
     onToggleMute: () -> Unit,
     onTogglePin: () -> Unit,
     onSetDisappearing: (DisappearingMode, DisappearingDuration) -> Unit,
     onSetNotifications: (NotificationLevel) -> Unit,
     onOpenListenTogether: () -> Unit,
+    onOpenStarredMessages: () -> Unit = {},
+    onOpenWallpaperPicker: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onJumpToMessage: (String) -> Unit = {},
+    onUpdateGroupName: (String) -> Unit = {},
+    onUpdateGroupPhoto: (String) -> Unit = {},
+    onAddGroupMembers: (List<String>) -> Unit = {},
+    onRemoveGroupMembers: (List<String>, Boolean) -> Unit = { _, _ -> },
+    onPromoteGroupAdmins: (List<String>) -> Unit = {},
+    onDemoteGroupAdmins: (List<String>) -> Unit = {},
+    onDeleteGroup: () -> Unit = {},
+    onInviteToCommunity: (List<String>) -> Unit = {},
     onToggleBlock: () -> Unit,
     onClearMessages: () -> Unit,
     onDeleteConversation: () -> Unit,
@@ -94,6 +126,7 @@ internal fun ChatDetailsSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val blue = imessageBlue()
 
     var showSearchBar by remember { mutableStateOf(false) }
@@ -101,8 +134,21 @@ internal fun ChatDetailsSheet(
     var showDisappearingDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showMembersDialog by remember { mutableStateOf(false) }
+    var showAddMembersDialog by remember { mutableStateOf(false) }
     var showAdminsDialog by remember { mutableStateOf(false) }
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var showCommunityInviteDialog by remember { mutableStateOf(false) }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var feedbackLabel by remember { mutableStateOf<String?>(null) }
+
+    val groupPhotoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onUpdateGroupPhoto(uri.toString())
+            feedbackLabel = "Updating group photo…"
+        }
+    }
 
     val matchingMessages = remember(messages, searchQuery) {
         val q = searchQuery.trim()
@@ -114,6 +160,8 @@ internal fun ChatDetailsSheet(
                 is MessageType.JamInvite -> t.title.contains(q, ignoreCase = true)
                 is MessageType.LinkPreview -> t.title.contains(q, ignoreCase = true) || t.domain.contains(q, ignoreCase = true)
                 is MessageType.Media -> t.fileName.contains(q, ignoreCase = true) || t.caption.orEmpty().contains(q, ignoreCase = true)
+                is MessageType.MediaAlbum -> t.caption.orEmpty().contains(q, ignoreCase = true) || t.items.any { it.fileName.contains(q, ignoreCase = true) }
+                is MessageType.CommunityInvite -> t.name.contains(q, ignoreCase = true) || t.url.contains(q, ignoreCase = true)
             }
         }
     }
@@ -142,20 +190,92 @@ internal fun ChatDetailsSheet(
     }
 
     if (showMembersDialog) {
-        MembersListDialog(
-            title = "Members",
-            names = listOf("You") + conversation.participants,
-            admins = conversation.admins,
+        GroupMembersManageDialog(
+            title = "Members (${groupMembers.size.coerceAtLeast(conversation.participants.size + 1)})",
+            members = groupMembers.ifEmpty {
+                (listOf("You") + conversation.participants).distinct().map { name ->
+                    GroupMemberItem(id = name, name = name, isAdmin = name in conversation.admins)
+                }
+            },
+            canManage = conversation.isAdmin,
+            onPromote = { id ->
+                onPromoteGroupAdmins(listOf(id))
+                feedbackLabel = "Promoting admin…"
+            },
+            onDemote = { id ->
+                onDemoteGroupAdmins(listOf(id))
+                feedbackLabel = "Demotion not supported in Session Groups v2"
+            },
+            onRemove = { id ->
+                onRemoveGroupMembers(listOf(id), false)
+                feedbackLabel = "Removing member…"
+            },
             onDismiss = { showMembersDialog = false },
         )
     }
 
     if (showAdminsDialog) {
-        MembersListDialog(
-            title = "Admins",
-            names = conversation.admins.ifEmpty { listOf("You") },
-            admins = conversation.admins.ifEmpty { listOf("You") },
+        val adminItems = groupMembers.filter { it.isAdmin }.ifEmpty {
+            conversation.admins.ifEmpty { listOf("You") }.map { name ->
+                GroupMemberItem(id = name, name = name, isAdmin = true)
+            }
+        }
+        GroupMembersManageDialog(
+            title = "Admins (${adminItems.size})",
+            members = adminItems,
+            canManage = conversation.isAdmin,
+            onPromote = {},
+            onDemote = { id ->
+                onDemoteGroupAdmins(listOf(id))
+                feedbackLabel = "Demotion not supported in Session Groups v2"
+            },
+            onRemove = { id ->
+                onRemoveGroupMembers(listOf(id), false)
+                feedbackLabel = "Removing admin…"
+            },
             onDismiss = { showAdminsDialog = false },
+        )
+    }
+
+    if (showEditNameDialog) {
+        EditGroupNameDialog(
+            initialName = conversation.name,
+            onSave = { updated ->
+                onUpdateGroupName(updated)
+                showEditNameDialog = false
+                feedbackLabel = "Group name updated"
+            },
+            onDismiss = { showEditNameDialog = false },
+        )
+    }
+
+    if (showAddMembersDialog) {
+        PickContactsForActionDialog(
+            title = "Add Members",
+            confirmLabel = "Invite",
+            conversations = allConversations.filter { !it.isGroup && !it.isCommunity && !it.isBlocked },
+            allowManualAccountId = true,
+            onConfirm = { ids ->
+                onAddGroupMembers(ids)
+                showAddMembersDialog = false
+                feedbackLabel = "Inviting ${ids.size} member(s)…"
+            },
+            onDismiss = { showAddMembersDialog = false },
+        )
+    }
+
+    if (showCommunityInviteDialog) {
+        PickContactsForActionDialog(
+            title = "Invite Contacts",
+            confirmLabel = "Send Invite",
+            conversations = allConversations.filter { !it.isCommunity && !it.isBlocked && it.id != conversation.id },
+            allowManualAccountId = false,
+            onConfirm = { ids ->
+                onInviteToCommunity(ids)
+                showCommunityInviteDialog = false
+                feedbackLabel = "Invited ${ids.size} contact(s)"
+            },
+            onDismiss = { showCommunityInviteDialog = false },
         )
     }
 
@@ -335,6 +455,8 @@ internal fun ChatDetailsSheet(
                                     is MessageType.JamInvite -> t.title
                                     is MessageType.LinkPreview -> t.title
                                     is MessageType.Media -> t.caption?.takeIf { it.isNotBlank() } ?: t.fileName.ifBlank { "Attachment" }
+                                    is MessageType.MediaAlbum -> t.caption?.takeIf { it.isNotBlank() } ?: "${t.items.size} items"
+                                    is MessageType.CommunityInvite -> "Community: ${t.name}"
                                 }
                                 Text(
                                     text = "${m.senderName}: $preview",
@@ -384,38 +506,104 @@ internal fun ChatDetailsSheet(
                         )
                     },
                 )
+                DetailsDivider()
+                DetailsListRow(
+                    icon = SfIcons.StarFill,
+                    iconTint = Color(0xFFFFD60A),
+                    title = "Starred Messages",
+                    value = if (starredCount > 0) starredCount.toString() else "None",
+                    onClick = {
+                        onDismiss()
+                        onOpenStarredMessages()
+                    },
+                )
+                DetailsDivider()
+                val wpLabel = remember(conversation.wallpaperId) {
+                    DEFAULT_CHAT_WALLPAPERS.firstOrNull { it.id == conversation.wallpaperId }?.label ?: "Default"
+                }
+                DetailsListRow(
+                    icon = SfIcons.Appearance,
+                    title = "Chat Wallpaper",
+                    value = wpLabel,
+                    onClick = {
+                        onDismiss()
+                        onOpenWallpaperPicker()
+                    },
+                )
             }
 
             // Group / Community Specific Options
             if (conversation.isGroup && !conversation.isCommunity) {
                 Spacer(Modifier.height(16.dp))
                 DetailsCard {
+                    if (conversation.isAdmin) {
+                        DetailsListRow(
+                            icon = SfIcons.Pencil,
+                            title = "Edit Group Name",
+                            onClick = { showEditNameDialog = true },
+                        )
+                        DetailsDivider()
+                        DetailsListRow(
+                            icon = SfIcons.Photos,
+                            title = "Change Group Photo",
+                            onClick = {
+                                groupPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        )
+                        DetailsDivider()
+                    }
                     DetailsListRow(
                         icon = SfIcons.Groups,
                         title = "Members",
-                        value = "${conversation.participants.size + 1}",
+                        value = "${groupMembers.size.coerceAtLeast(conversation.participants.size)}",
                         onClick = { showMembersDialog = true },
                     )
-                    DetailsDivider()
-                    DetailsListRow(
-                        icon = SfIcons.Add,
-                        title = "Invite",
-                        onClick = {
-                            clipboard.setText(AnnotatedString(conversation.accountId))
-                            feedbackLabel = "Copied group invite"
-                        },
-                    )
+                    if (conversation.isAdmin) {
+                        DetailsDivider()
+                        DetailsListRow(
+                            icon = SfIcons.Add,
+                            title = "Add Members",
+                            onClick = { showAddMembersDialog = true },
+                        )
+                    }
                     DetailsDivider()
                     DetailsListRow(
                         icon = SfIcons.Shield,
                         title = "Admins",
-                        value = "${conversation.admins.size.coerceAtLeast(1)}",
+                        value = "${groupMembers.count { it.isAdmin }.coerceAtLeast(conversation.admins.size.coerceAtLeast(1))}",
                         onClick = { showAdminsDialog = true },
                     )
                 }
             } else if (conversation.isCommunity) {
                 Spacer(Modifier.height(16.dp))
                 DetailsCard {
+                    if (!conversation.communityDescription.isNullOrBlank()) {
+                        DetailsListRow(
+                            icon = SfIcons.Info,
+                            title = "About Room",
+                            value = conversation.communityDescription,
+                            onClick = {},
+                        )
+                        DetailsDivider()
+                    }
+                    DetailsListRow(
+                        icon = SfIcons.Groups,
+                        title = "Room Info",
+                        value = buildString {
+                            if (conversation.memberCount > 0) append("${conversation.memberCount} active · ")
+                            append(if (conversation.isAdmin) "Moderator" else if (conversation.canWrite) "Can post" else "Read-only")
+                        },
+                        onClick = {},
+                    )
+                    DetailsDivider()
+                    DetailsListRow(
+                        icon = SfIcons.Add,
+                        title = "Invite Contacts",
+                        onClick = { showCommunityInviteDialog = true },
+                    )
+                    DetailsDivider()
                     DetailsListRow(
                         icon = SfIcons.Link,
                         title = "Copy URL",
@@ -429,48 +617,148 @@ internal fun ChatDetailsSheet(
                 }
             }
 
-            // Shared Media Grid
+            // Real 4-Tab Attachments Section: Media, Links, Docs, Voice
             Spacer(Modifier.height(18.dp))
-            Text(
-                text = "SHARED MEDIA",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = PAGE_GUTTER + 4.dp, vertical = 6.dp),
+            val tabTitles = listOf(
+                "Media (${mediaTabs.media.size})",
+                "Links (${mediaTabs.links.size})",
+                "Docs (${mediaTabs.docs.size})",
+                "Voice (${mediaTabs.voice.size})",
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = PAGE_GUTTER, vertical = 6.dp),
+            ) {
+                tabTitles.forEachIndexed { idx, title ->
+                    val selected = selectedTabIndex == idx
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) blue else chatSheetCardBackground())
+                            .clickable { selectedTabIndex = idx }
+                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             DetailsCard {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(10.dp),
-                ) {
-                    val mediaItems = listOf(
-                        "Midnight City" to SfIcons.MusicNote,
-                        "Synths" to SfIcons.GraphicEq,
-                        "Crate Art" to SfIcons.Photos,
-                        "Resonance" to SfIcons.MusicNote,
-                        "Live Cut" to SfIcons.Video,
-                        "Nights" to SfIcons.MusicNote,
-                    )
-                    mediaItems.chunked(3).forEachIndexed { rowIdx, chunk ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            chunk.forEachIndexed { colIdx, (label, icon) ->
-                                val gradient = SharedMediaGradients[(rowIdx * 3 + colIdx) % SharedMediaGradients.size]
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Brush.linearGradient(gradient)),
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = Color.White.copy(alpha = 0.88f),
-                                        modifier = Modifier.size(22.dp),
+                when (selectedTabIndex) {
+                    0 -> { // Media grid
+                        if (mediaTabs.media.isEmpty()) {
+                            EmptyTabNotice("No photos or videos shared yet")
+                        } else {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(10.dp),
+                            ) {
+                                mediaTabs.media.chunked(3).forEach { chunk ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        chunk.forEach { item ->
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .aspectRatio(1f)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.Black.copy(alpha = 0.2f))
+                                                    .clickable {
+                                                        onDismiss()
+                                                        onJumpToMessage(item.messageId)
+                                                    },
+                                            ) {
+                                                val preview = item.thumbnailUri ?: item.uri
+                                                if (preview.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = preview,
+                                                        contentDescription = item.fileName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Icon(SfIcons.Photos, contentDescription = null, tint = blue)
+                                                }
+                                            }
+                                        }
+                                        repeat(3 - chunk.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    1 -> { // Links
+                        if (mediaTabs.links.isEmpty()) {
+                            EmptyTabNotice("No links shared yet")
+                        } else {
+                            Column {
+                                mediaTabs.links.forEachIndexed { idx, link ->
+                                    DetailsListRow(
+                                        icon = SfIcons.Link,
+                                        title = link.title.ifBlank { link.url },
+                                        value = "${link.domain} · ${link.dateLabel}",
+                                        onClick = { runCatching { uriHandler.openUri(link.url) } },
                                     )
+                                    if (idx < mediaTabs.links.lastIndex) DetailsDivider()
+                                }
+                            }
+                        }
+                    }
+                    2 -> { // Docs
+                        if (mediaTabs.docs.isEmpty()) {
+                            EmptyTabNotice("No documents shared yet")
+                        } else {
+                            Column {
+                                mediaTabs.docs.forEachIndexed { idx, doc ->
+                                    val sizeLabel = when {
+                                        doc.fileSizeBytes >= 1_048_576L -> "%.1f MB".format(doc.fileSizeBytes / 1_048_576.0)
+                                        doc.fileSizeBytes >= 1024L -> "${doc.fileSizeBytes / 1024L} KB"
+                                        else -> "${doc.fileSizeBytes} B"
+                                    }
+                                    DetailsListRow(
+                                        icon = SfIcons.Document,
+                                        title = doc.fileName.ifBlank { "Document" },
+                                        value = "$sizeLabel · ${doc.dateLabel}",
+                                        onClick = {
+                                            onDismiss()
+                                            onJumpToMessage(doc.messageId)
+                                        },
+                                    )
+                                    if (idx < mediaTabs.docs.lastIndex) DetailsDivider()
+                                }
+                            }
+                        }
+                    }
+                    else -> { // Voice
+                        if (mediaTabs.voice.isEmpty()) {
+                            EmptyTabNotice("No voice messages yet")
+                        } else {
+                            Column {
+                                mediaTabs.voice.forEachIndexed { idx, voice ->
+                                    val secs = (voice.durationMs / 1000L).coerceAtLeast(0L)
+                                    DetailsListRow(
+                                        icon = SfIcons.Mic,
+                                        title = voice.fileName.ifBlank { "Voice message" },
+                                        value = "%d:%02d · %s".format(secs / 60L, secs % 60L, voice.dateLabel),
+                                        onClick = {
+                                            onDismiss()
+                                            onJumpToMessage(voice.messageId)
+                                        },
+                                    )
+                                    if (idx < mediaTabs.voice.lastIndex) DetailsDivider()
                                 }
                             }
                         }
@@ -513,6 +801,19 @@ internal fun ChatDetailsSheet(
                             onLeaveConversation()
                         },
                     )
+                    if (conversation.isAdmin) {
+                        DetailsDivider()
+                        DetailsListRow(
+                            icon = SfIcons.Trash,
+                            title = "Delete Group for Everyone",
+                            titleColor = DETAILS_DESTRUCTIVE_RED,
+                            iconTint = DETAILS_DESTRUCTIVE_RED,
+                            onClick = {
+                                onDismiss()
+                                onDeleteGroup()
+                            },
+                        )
+                    }
                 } else if (conversation.isCommunity) {
                     DetailsDivider()
                     DetailsListRow(
@@ -794,10 +1095,26 @@ private fun NotificationsPickerDialog(
 }
 
 @Composable
-private fun MembersListDialog(
+private fun EmptyTabNotice(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun GroupMembersManageDialog(
     title: String,
-    names: List<String>,
-    admins: List<String>,
+    members: List<GroupMemberItem>,
+    canManage: Boolean,
+    onPromote: (String) -> Unit,
+    onDemote: (String) -> Unit,
+    onRemove: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val blue = imessageBlue()
@@ -805,24 +1122,65 @@ private fun MembersListDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                names.distinct().forEach { member ->
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                members.forEach { member ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Avatar(seed = member, size = 32.dp)
+                        Avatar(seed = member.id, size = 32.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = member,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (member in admins) {
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                text = "Admin",
+                                text = member.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val tag = member.statusText ?: if (member.isAdmin) "Admin" else null
+                            if (tag != null) {
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (member.isAdmin) blue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (canManage && !member.isMe) {
+                            if (!member.isAdmin) {
+                                Text(
+                                    text = "Promote",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = blue,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onPromote(member.id) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            } else {
+                                Text(
+                                    text = "Demote",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onDemote(member.id) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
+                            Text(
+                                text = "Remove",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = blue,
+                                color = DETAILS_DESTRUCTIVE_RED,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onRemove(member.id) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
                             )
                         }
                     }
@@ -833,6 +1191,135 @@ private fun MembersListDialog(
             TextButton(onClick = onDismiss) {
                 Text("Done", color = blue)
             }
+        },
+    )
+}
+
+@Composable
+private fun EditGroupNameDialog(
+    initialName: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val blue = imessageBlue()
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Group Name") },
+        text = {
+            BasicTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(blue),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .padding(12.dp),
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim()) }) {
+                Text("Save", color = blue)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun PickContactsForActionDialog(
+    title: String,
+    confirmLabel: String,
+    conversations: List<Conversation>,
+    allowManualAccountId: Boolean,
+    onConfirm: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val blue = imessageBlue()
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var manualId by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (allowManualAccountId) {
+                    BasicTextField(
+                        value = manualId,
+                        onValueChange = { manualId = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(blue),
+                        decorationBox = { inner ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    .padding(10.dp),
+                            ) {
+                                if (manualId.isEmpty()) {
+                                    Text(
+                                        "Or paste Session Account ID (05…)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                conversations.forEach { contact ->
+                    val key = contact.accountId.ifBlank { contact.id }
+                    val isChecked = key in selected
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                selected = if (isChecked) selected - key else selected + key
+                            }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                    ) {
+                        Avatar(seed = contact.avatarSeed, size = 30.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = contact.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isChecked) {
+                            Icon(SfIcons.Check, contentDescription = null, tint = blue, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val allIds = buildList {
+                addAll(selected)
+                manualId.trim().takeIf { it.isNotBlank() }?.let { add(it) }
+            }.distinct()
+            TextButton(enabled = allIds.isNotEmpty(), onClick = { onConfirm(allIds) }) {
+                Text(confirmLabel, color = blue)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }

@@ -34,7 +34,13 @@ import dagger.hilt.EntryPoints
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import network.loki.messenger.BuildConfig
 import network.loki.messenger.R
@@ -99,6 +105,9 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
 
     @Inject
     lateinit var sessionChatRepository: Lazy<org.thoughtcrime.securesms.bitchord.SessionChatRepository>
+
+    @Inject
+    lateinit var audioPlaybackManager: Lazy<org.thoughtcrime.securesms.audio.AudioPlaybackManager>
 
 
     @Volatile
@@ -175,6 +184,53 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                 launch(context, org.thoughtcrime.securesms.preferences.HelpSettingsActivity::class.java)
         }
         com.music.bitchord.data.chat.ChatBackend.mediaBridge = object : com.music.bitchord.data.chat.ChatMediaBridge {
+            private val playbackScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default + SupervisorJob())
+            private val messageIdAliases = java.util.concurrent.ConcurrentHashMap<org.thoughtcrime.securesms.database.model.MessageId, String>()
+            private val playbackSnapshotFlow: StateFlow<com.music.bitchord.data.chat.AudioPlaybackSnapshot> by lazy {
+                audioPlaybackManager.get().playbackState.map { st ->
+                    when (st) {
+                        is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Idle ->
+                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
+                        is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Playing ->
+                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                                activeMessageId = messageIdAliases[st.playable.messageId]
+                                    ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
+                                uri = st.playable.uri.toString(),
+                                isPlaying = true,
+                                positionMs = st.positionMs,
+                                durationMs = st.durationMs.coerceAtLeast(st.playable.durationMs),
+                                speed = st.playbackSpeed,
+                            )
+                        is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Paused ->
+                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                                activeMessageId = messageIdAliases[st.playable.messageId]
+                                    ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
+                                uri = st.playable.uri.toString(),
+                                isPlaying = false,
+                                positionMs = st.positionMs,
+                                durationMs = st.durationMs.coerceAtLeast(st.playable.durationMs),
+                                speed = st.playbackSpeed,
+                            )
+                        is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Loading ->
+                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                                activeMessageId = messageIdAliases[st.playable.messageId]
+                                    ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
+                                uri = st.playable.uri.toString(),
+                                isPlaying = true,
+                                positionMs = 0L,
+                                durationMs = st.playable.durationMs.coerceAtLeast(0L),
+                                speed = st.playbackSpeed,
+                            )
+                        is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Error ->
+                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
+                    }
+                }.stateIn(
+                    playbackScope,
+                    SharingStarted.Eagerly,
+                    com.music.bitchord.data.chat.AudioPlaybackSnapshot(),
+                )
+            }
+
             override fun createCameraCaptureUri(context: android.content.Context): android.net.Uri? {
                 return runCatching {
                     val dir = org.session.libsignal.utilities.ExternalStorageUtil.getImageDir(context)
@@ -218,6 +274,109 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                         }
                     }
                 }.getOrNull()
+            }
+
+            override fun observeAudioPlayback(): StateFlow<com.music.bitchord.data.chat.AudioPlaybackSnapshot> =
+                playbackSnapshotFlow
+
+            override fun toggleVoicePlayback(
+                messageId: String,
+                uriString: String,
+                attachmentId: Long?,
+                durationMs: Long,
+            ) {
+                val parsedMsgId = parseAudioMessageId(messageId)
+                messageIdAliases[parsedMsgId] = messageId
+                val mgr = audioPlaybackManager.get()
+                if (mgr.isActive(parsedMsgId)) {
+                    mgr.togglePlayPause()
+                } else {
+                    val parsedUri = android.net.Uri.parse(uriString)
+                    val playable = org.thoughtcrime.securesms.audio.model.PlayableAudio(
+                        messageId = parsedMsgId,
+                        uri = parsedUri,
+                        thread = org.session.libsession.utilities.Address.Standard(
+                            org.session.libsignal.utilities.AccountId("05" + "0".repeat(64))
+                        ),
+                        isVoiceNote = true,
+                        durationMs = durationMs,
+                        senderName = null,
+                        filename = "voice.aac",
+                        avatar = null,
+                    )
+                    mgr.play(playable)
+                }
+            }
+
+            override fun seekVoicePlayback(positionMs: Long) {
+                audioPlaybackManager.get().seekTo(positionMs)
+            }
+
+            override fun setVoicePlaybackSpeed(speed: Float) {
+                audioPlaybackManager.get().setPlaybackSpeed(speed)
+            }
+
+            override suspend fun fetchLinkPreview(url: String): com.music.bitchord.data.chat.EmbeddedLinkPreview? {
+                if (!textSecurePreferences.get().isLinkPreviewsEnabled()) return null
+                return withContext(Dispatchers.Main) {
+                    suspendCancellableCoroutine { cont ->
+                        val repo = org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository()
+                        val req = repo.getLinkPreview(this@ApplicationContext, url) { lp ->
+                            if (cont.isActive) {
+                                val mapped = lp?.let {
+                                    com.music.bitchord.data.chat.EmbeddedLinkPreview(
+                                        url = it.url,
+                                        title = it.title,
+                                        description = "",
+                                        domain = android.net.Uri.parse(it.url).host.orEmpty().removePrefix("www."),
+                                        thumbnailUri = it.thumbnail?.dataUri?.toString(),
+                                    )
+                                }
+                                cont.resumeWith(Result.success(mapped))
+                            }
+                        }
+                        cont.invokeOnCancellation { runCatching { req.cancel() } }
+                    }
+                }
+            }
+
+            override suspend fun extractWaveform(uriString: String): List<Float> = withContext(Dispatchers.IO) {
+                runCatching {
+                    val uri = android.net.Uri.parse(uriString)
+                    val stream = org.thoughtcrime.securesms.mms.PartAuthority.getAttachmentStream(this@ApplicationContext, uri)
+                        ?: return@runCatching emptyList()
+                    stream.use { input ->
+                        val bytes = input.readBytes()
+                        if (bytes.isEmpty()) return@runCatching emptyList()
+                        val bars = 28
+                        val chunkSize = (bytes.size / bars).coerceAtLeast(1)
+                        List(bars) { idx ->
+                            val start = idx * chunkSize
+                            val end = (start + chunkSize).coerceAtMost(bytes.size)
+                            var sum = 0L
+                            var count = 0
+                            var i = start
+                            while (i < end) {
+                                sum += kotlin.math.abs(bytes[i].toInt())
+                                count++
+                                i += (chunkSize / 32).coerceAtLeast(1)
+                            }
+                            val avg = if (count > 0) sum.toFloat() / (count * 128f) else 0.3f
+                            avg.coerceIn(0.18f, 1.0f)
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
+
+            private fun parseAudioMessageId(raw: String): org.thoughtcrime.securesms.database.model.MessageId {
+                val parts = raw.split(':', limit = 2)
+                if (parts.size == 2) {
+                    val num = parts[1].toLongOrNull()
+                    if (num != null) {
+                        return org.thoughtcrime.securesms.database.model.MessageId(num, parts[0] == "mms")
+                    }
+                }
+                return org.thoughtcrime.securesms.database.model.MessageId(raw.hashCode().toLong(), true)
             }
         }
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)

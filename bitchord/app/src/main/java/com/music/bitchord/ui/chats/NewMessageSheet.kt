@@ -348,16 +348,17 @@ internal fun NewMessageSheet(
                     )
 
                     directContacts.forEach { contact ->
-                        val selected = contact.name in pickedMembers
+                        val memberKey = contact.accountId.ifBlank { contact.id }
+                        val selected = memberKey in pickedMembers
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
                                     pickedMembers = if (selected) {
-                                        pickedMembers - contact.name
+                                        pickedMembers - memberKey
                                     } else {
-                                        pickedMembers + contact.name
+                                        pickedMembers + memberKey
                                     }
                                 }
                                 .padding(horizontal = PAGE_GUTTER, vertical = 10.dp),

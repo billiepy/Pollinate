@@ -436,12 +436,22 @@ data class ListenTogetherPayload(
             }
         }
 
+        fun isHiddenControlMessage(body: String?): Boolean {
+            if (body == null) return false
+            return body.startsWith(PREFIX_LT1) ||
+                body.startsWith(org.thoughtcrime.securesms.bitchord.MessageEditProtocol.PREFIX_EDIT1)
+        }
+
         fun formatFriendlyMessagePreview(body: String?): String? {
             if (body == null) return null
-            if (body.startsWith(PREFIX_LT1)) return ""
-            parseJamInvite(body)?.let { return "Jam invite" }
-            parseSongShare(body)?.let { song ->
-                return if (song.title.isNotBlank()) "Song: ${song.title}" else "Song"
+            if (isHiddenControlMessage(body)) return ""
+            if (body.startsWith(PREFIX_JAM1)) {
+                val invite = parseJamInvite(body)
+                return if (invite != null && invite.title.isNotBlank()) "Jam invite" else "Jam invite"
+            }
+            if (body.startsWith(PREFIX_SONG1)) {
+                val song = parseSongShare(body)
+                return if (song != null && song.title.isNotBlank()) "Song: ${song.title}" else "Song"
             }
             return null
         }

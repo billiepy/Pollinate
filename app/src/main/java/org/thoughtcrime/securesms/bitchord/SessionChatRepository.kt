@@ -6,26 +6,41 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.DateFormat
 import androidx.lifecycle.asFlow
+import com.music.bitchord.data.chat.BubbleStatusMapper
+import com.music.bitchord.data.chat.ChatBackend
 import com.music.bitchord.data.chat.ChatRepository
 import com.music.bitchord.data.chat.ChatSettingsState
 import com.music.bitchord.data.chat.Conversation
+import com.music.bitchord.data.chat.ConversationLinkItem
+import com.music.bitchord.data.chat.ConversationMediaItem
+import com.music.bitchord.data.chat.ConversationMediaTabs
 import com.music.bitchord.data.chat.DeliveryStatus
 import com.music.bitchord.data.chat.DisappearingDuration
 import com.music.bitchord.data.chat.DisappearingMode
+import com.music.bitchord.data.chat.EmbeddedLinkPreview
 import com.music.bitchord.data.chat.EmojiCategoryPage
+import com.music.bitchord.data.chat.GroupMemberItem
+import com.music.bitchord.data.chat.GroupMemberRole
+import com.music.bitchord.data.chat.MediaAlbumItem
 import com.music.bitchord.data.chat.MediaAttachmentKind
+import com.music.bitchord.data.chat.MediaUploadRequest
+import com.music.bitchord.data.chat.MentionCandidate
 import com.music.bitchord.data.chat.Message
 import com.music.bitchord.data.chat.MessageReaction
 import com.music.bitchord.data.chat.MessageReply
 import com.music.bitchord.data.chat.MessageType
 import com.music.bitchord.data.chat.NotificationLevel
 import com.music.bitchord.data.chat.ReactionChip
+import com.music.bitchord.data.chat.StarredMessageItem
+import com.music.bitchord.data.chat.UnreadOpenSnapshot
 import com.music.bitchord.data.listentogether.SessionJamBridge
 import com.music.bitchord.data.listentogether.SessionJamState
 import com.music.bitchord.data.settings.AppSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -39,12 +54,22 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import network.loki.messenger.R
 import network.loki.messenger.libsession_util.PRIORITY_HIDDEN
 import network.loki.messenger.libsession_util.PRIORITY_VISIBLE
+import network.loki.messenger.libsession_util.encrypt.Attachments
+import network.loki.messenger.libsession_util.util.Bytes
 import network.loki.messenger.libsession_util.util.ExpiryMode
+import network.loki.messenger.libsession_util.util.GroupMember
+import network.loki.messenger.libsession_util.util.UserPic
 import org.session.libsession.database.MessageDataProvider
+import org.session.libsession.messaging.file_server.FileServerApis
+import org.session.libsession.messaging.file_server.FileUploadApi
+import org.session.libsession.messaging.groups.GroupManagerV2
 import org.session.libsession.messaging.messages.ProfileUpdateHandler
 import org.session.libsession.messaging.messages.applyExpiryMode
 import org.session.libsession.messaging.messages.signal.OutgoingMediaMessage
@@ -58,11 +83,16 @@ import org.session.libsession.messaging.open_groups.api.CommunityApiRequest
 import org.session.libsession.messaging.open_groups.api.DeleteReactionApi
 import org.session.libsession.messaging.open_groups.api.execute
 import org.session.libsession.messaging.sending_receiving.MessageSender
+import org.session.libsession.messaging.sending_receiving.attachments.AttachmentState
+import org.session.libsession.messaging.sending_receiving.attachments.DatabaseAttachment
+import org.session.libsession.messaging.sending_receiving.link_preview.LinkPreview
 import org.session.libsession.messaging.sending_receiving.quotes.QuoteModel
+import org.session.libsession.messaging.utilities.UpdateMessageData
 import org.session.libsession.network.SnodeClock
 import org.session.libsession.network.model.PathStatus
 import org.session.libsession.network.onion.PathManager
 import org.session.libsession.utilities.Address
+import org.session.libsession.utilities.CommunityUrlParser
 import org.session.libsession.utilities.MediaTypes
 import org.session.libsession.utilities.TextSecurePreferences
 import org.session.libsession.utilities.isCommunity
@@ -72,22 +102,40 @@ import org.session.libsession.utilities.isLegacyGroup
 import org.session.libsession.utilities.observeBooleanKey
 import org.session.libsession.utilities.recipients.Recipient
 import org.session.libsession.utilities.recipients.RecipientData
+import org.session.libsession.utilities.recipients.RemoteFile
 import org.session.libsession.utilities.recipients.displayName
 import org.session.libsession.utilities.upsertContact
+import org.session.libsession.utilities.withGroupConfigs
+import org.session.libsession.utilities.withMutableGroupConfigs
 import org.session.libsession.utilities.withMutableUserConfigs
 import org.session.libsession.utilities.withUserConfigs
 import org.session.libsignal.utilities.AccountId
 import org.session.libsignal.utilities.IdPrefix
 import org.session.libsignal.utilities.Log
+import org.thoughtcrime.securesms.api.server.ServerApiExecutor
+import org.thoughtcrime.securesms.api.server.ServerApiRequest
+import org.thoughtcrime.securesms.api.server.execute
+import org.thoughtcrime.securesms.attachments.AttachmentProcessor
+import org.thoughtcrime.securesms.attachments.AvatarDownloadManager
+import org.thoughtcrime.securesms.attachments.FileMetadata
+import org.thoughtcrime.securesms.attachments.LocalEncryptedFileOutputStream
 import org.thoughtcrime.securesms.auth.LoginStateRepository
+import org.thoughtcrime.securesms.components.TypingStatusSender
 import org.thoughtcrime.securesms.components.emoji.EmojiUtil
 import org.thoughtcrime.securesms.components.emoji.RecentEmojiPageModel
 import org.thoughtcrime.securesms.conversation.disappearingmessages.DisappearingMessages
+import org.thoughtcrime.securesms.conversation.v2.AttachmentDownloadHandler
+import org.thoughtcrime.securesms.conversation.v2.utilities.ResendMessageUtilities
+import org.thoughtcrime.securesms.database.GroupDatabase
 import org.thoughtcrime.securesms.database.LokiMessageDatabase
+import org.thoughtcrime.securesms.database.MediaDatabase
 import org.thoughtcrime.securesms.database.MmsDatabase
 import org.thoughtcrime.securesms.database.MmsSmsDatabase
 import org.thoughtcrime.securesms.database.MmsSmsDatabaseExt.getLatestMessageTimestamp
 import org.thoughtcrime.securesms.database.MmsSmsDatabaseExt.getUnreadCount
+import org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository
+import org.thoughtcrime.securesms.linkpreview.LinkPreviewUtil
+import network.loki.messenger.libsession_util.util.GroupInfo
 import org.thoughtcrime.securesms.database.ReactionDatabase
 import org.thoughtcrime.securesms.database.RecipientRepository
 import org.thoughtcrime.securesms.database.RecipientSettingsDatabase
@@ -174,18 +222,50 @@ class SessionChatRepository @Inject constructor(
     private val communityApiExecutor: CommunityApiExecutor,
     private val addReactionApiFactory: AddReactionApi.Factory,
     private val deleteReactionApiFactory: DeleteReactionApi.Factory,
+    private val resendMessageUtilities: ResendMessageUtilities,
+    private val attachmentDownloadHandlerFactory: AttachmentDownloadHandler.Factory,
+    private val groupManagerV2: GroupManagerV2,
+    private val openGroupManager: org.thoughtcrime.securesms.groups.OpenGroupManager,
+    private val mediaDatabase: MediaDatabase,
+    private val typingStatusSender: TypingStatusSender,
+    private val groupDatabase: GroupDatabase,
+    private val attachmentProcessor: AttachmentProcessor,
+    private val serverApiExecutor: ServerApiExecutor,
+    private val fileUploadApiFactory: FileUploadApi.Factory,
+    private val localEncryptedFileOutputStreamFactory: LocalEncryptedFileOutputStream.Factory,
+    private val json: Json,
 ) : ChatRepository {
+
+    private val repoScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val attachmentDownloadHandler by lazy { attachmentDownloadHandlerFactory.create(repoScope) }
+    private val starredPrefs by lazy { context.getSharedPreferences(PREFS_STARRED, Context.MODE_PRIVATE) }
+    private val wallpaperPrefs by lazy { context.getSharedPreferences(PREFS_WALLPAPER, Context.MODE_PRIVATE) }
 
     private val localSettings = MutableStateFlow(ChatSettingsState())
     private val openedDirectAddresses = MutableStateFlow<Set<Address.Standard>>(emptySet())
     private val dummyConversations = MutableStateFlow<Map<String, Conversation>>(emptyMap())
     private val dummyMessages = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
     private val dummyReactions = MutableStateFlow<Map<String, MessageReaction>>(emptyMap())
-    private val dummySavedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val dummySavedIds = MutableStateFlow<Set<String>>(loadStarredIds())
+    private val wallpapersFlow = MutableStateFlow<Map<String, String>>(loadWallpapers())
     private val dummyDisappearing = MutableStateFlow<Map<String, Pair<DisappearingMode, DisappearingDuration>>>(emptyMap())
     private val recentEmojiTrigger = MutableStateFlow(0L)
     private val editStateVersion = MutableStateFlow(0L)
     private val localMessageSequence = AtomicLong(0L)
+
+    private fun loadStarredIds(): Set<String> =
+        starredPrefs.getStringSet(KEY_STARRED_IDS, emptySet())?.toSet() ?: emptySet()
+
+    private fun saveStarredIds(ids: Set<String>) {
+        starredPrefs.edit().putStringSet(KEY_STARRED_IDS, ids).apply()
+    }
+
+    private fun loadWallpapers(): Map<String, String> =
+        wallpaperPrefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+
+    private fun saveWallpaper(conversationId: String, wallpaperId: String) {
+        wallpaperPrefs.edit().putString(conversationId, wallpaperId).apply()
+    }
 
     private val typingThreadsFlow: Flow<Set<Long>> = typingStatusRepository
         .typingThreads
@@ -219,7 +299,8 @@ class SessionChatRepository @Inject constructor(
             sessionListFlow,
             typingThreadsFlow,
             extrasFlow,
-        ) { threads, typingThreadIds, extras ->
+            wallpapersFlow,
+        ) { threads, typingThreadIds, extras, wallpapers ->
             val (openedAddresses, dummies, disappearingOverrides) = extras
             buildConversationList(
                 threads = threads,
@@ -227,6 +308,7 @@ class SessionChatRepository @Inject constructor(
                 openedAddresses = openedAddresses,
                 dummies = dummies,
                 disappearingOverrides = disappearingOverrides,
+                wallpapers = wallpapers,
             )
         }.flowOn(Dispatchers.Default)
     }
@@ -237,9 +319,10 @@ class SessionChatRepository @Inject constructor(
         openedAddresses: Set<Address.Standard>,
         dummies: Map<String, Conversation>,
         disappearingOverrides: Map<String, Pair<DisappearingMode, DisappearingDuration>>,
+        wallpapers: Map<String, String> = emptyMap(),
     ): List<Conversation> {
         if (loginStateRepository.peekLoginState() == null) {
-            return dummies.values.toList()
+            return dummies.values.map { it.copy(wallpaperId = wallpapers[it.id] ?: it.wallpaperId) }
         }
 
         val mapped = ArrayList<Pair<Long, Conversation>>(threads.size + dummies.size + openedAddresses.size)
@@ -255,6 +338,7 @@ class SessionChatRepository @Inject constructor(
                 thread = thread,
                 isTyping = thread.threadId in typingThreadIds,
                 disappearing = disappearingOverrides[id],
+                wallpapers = wallpapers,
             )
             mapped.add(thread.date to conv)
         }
@@ -325,6 +409,7 @@ class SessionChatRepository @Inject constructor(
         thread: ThreadRecord,
         isTyping: Boolean,
         disappearing: Pair<DisappearingMode, DisappearingDuration>?,
+        wallpapers: Map<String, String> = emptyMap(),
     ): Conversation {
         val recipient = thread.recipient
         val address = recipient.address
@@ -355,6 +440,36 @@ class SessionChatRepository @Inject constructor(
         val (resolvedMode, resolvedDuration) = expiryModeToUi(recipient.expiryMode)
             ?: (disappearing?.let { it.first to it.second } ?: (DisappearingMode.OFF to DisappearingDuration.H1))
 
+        val groupData = recipient.data as? RecipientData.Group
+        val communityData = recipient.data as? RecipientData.Community
+        val participants = groupData?.members?.map { m ->
+            m.name.ifBlank { m.address.accountId.hexString.take(8) }
+        }.orEmpty()
+        val admins = groupData?.members?.filter { it.isAdmin }?.map { m ->
+            m.name.ifBlank { m.address.accountId.hexString.take(8) }
+        }.orEmpty()
+        val memberCount = when {
+            groupData != null -> groupData.members.size
+            communityData != null -> communityData.roomInfo?.activeUsers ?: 0
+            else -> 0
+        }
+        val isAdmin = when {
+            groupData != null -> groupData.isAdmin
+            communityData != null -> recipient.currentUserRole.canModerate
+            else -> false
+        }
+        val canWrite = when {
+            groupData != null -> !groupData.kicked && !groupData.destroyed
+            communityData != null -> communityData.roomInfo?.let { it.write || it.defaultWrite } ?: true
+            else -> true
+        }
+        val canDeleteAny = when {
+            groupData != null -> groupData.isAdmin
+            communityData != null -> recipient.currentUserRole.canModerate
+            else -> false
+        }
+        val canBanUsers = isCommunity && recipient.currentUserRole.canModerate
+
         return Conversation(
             id = address.address,
             name = name,
@@ -367,13 +482,22 @@ class SessionChatRepository @Inject constructor(
             isTyping = isTyping,
             isMuted = isMuted,
             isGroup = isGroup,
+            participants = participants,
+            admins = admins,
             isCommunity = isCommunity,
-            communityUrl = (address as? Address.Community)?.let { "${it.serverUrl}/${it.room}" },
+            communityUrl = communityData?.joinURL ?: (address as? Address.Community)?.let { "${it.serverUrl}/${it.room}" },
             isMessageRequest = isMessageRequest,
             isBlocked = isBlocked,
             disappearingMode = resolvedMode,
             disappearingDuration = resolvedDuration,
             notificationLevel = notificationLevel,
+            memberCount = memberCount,
+            communityDescription = communityData?.roomInfo?.details?.description?.takeIf { it.isNotBlank() },
+            isAdmin = isAdmin,
+            canWrite = canWrite,
+            canDeleteAnyMessage = canDeleteAny,
+            canBanUsers = canBanUsers,
+            wallpaperId = wallpapers[address.address] ?: "default",
         )
     }
 
@@ -486,11 +610,13 @@ class SessionChatRepository @Inject constructor(
                 msg.dayLabel to msg.timestampLabel
             }
 
+            val isSavedNow = msg.id in savedIds || msg.isSaved || msg.isStarred
             msg.copy(
                 dayLabel = dayLabel,
-                timestampLabel = timestampLabel,
+                timestampLabel = if (ts > 0L) formatTimeLabel(ts) else msg.timestampLabel,
                 reaction = reactions[msg.id] ?: msg.reaction,
-                isSaved = msg.id in savedIds || msg.isSaved,
+                isSaved = isSavedNow,
+                isStarred = isSavedNow,
             )
         }
     }
@@ -507,7 +633,14 @@ class SessionChatRepository @Inject constructor(
         val result = ArrayList<Message>()
 
         val selfAddress = loginStateRepository.getLocalNumber()
+        val ourReadReceiptsEnabled = runCatching {
+            preferenceStorage[CommunicationPreferences.READ_RECEIPT_ENABLED]
+        }.getOrDefault(false)
+        val linkPreviewsEnabled = runCatching {
+            textSecurePreferences.isLinkPreviewsEnabled()
+        }.getOrDefault(false)
         val threadRecipient = runCatching { recipientRepository.getRecipientSync(address) }.getOrNull()
+        val isGroup = address.isGroupOrCommunity && address !is Address.Community
         val isCommunity = address is Address.Community
         val canModerateCommunity = isCommunity && threadRecipient?.currentUserRole?.canModerate == true
         val blindedSelfAddress = if (address is Address.Community) {
@@ -515,6 +648,7 @@ class SessionChatRepository @Inject constructor(
         } else {
             null
         }
+        val mentionMap = buildMentionNameMap(threadRecipient)
         val nowMs = clock.currentTimeMillis()
         mmsSmsDatabase.getConversation(threadId, false).use { cursor ->
             val reader = mmsSmsDatabase.readerFor(cursor)
@@ -522,13 +656,14 @@ class SessionChatRepository @Inject constructor(
             while (record != null) {
                 val body = record.body
                 val mmsRecord = record as? MmsMessageRecord
-                val primarySlide = mmsRecord?.slideDeck?.slides?.firstOrNull()
+                val slides = mmsRecord?.slideDeck?.slides.orEmpty()
+                val primarySlide = slides.firstOrNull()
                 if (!record.isDeleted &&
                     !record.isControlMessage &&
                     !record.isUnsupportedMessage &&
                     !body.startsWith(ListenTogetherPayload.PREFIX_LT1) &&
                     !body.startsWith(MessageEditProtocol.PREFIX_EDIT1) &&
-                    (body.isNotBlank() || primarySlide != null)
+                    (body.isNotBlank() || primarySlide != null || record.isOpenGroupInvitation)
                 ) {
                     val sentTs = record.dateSent
 
@@ -538,29 +673,65 @@ class SessionChatRepository @Inject constructor(
                         record.individualRecipient.displayName()
                     }
                     val status = if (record.isOutgoing) {
-                        when {
-                            record.isRead -> DeliveryStatus.READ
-                            record.isDelivered -> DeliveryStatus.DELIVERED
-                            record.isSent -> DeliveryStatus.SENT
-                            else -> null
-                        }
+                        BubbleStatusMapper.mapOutgoingStatus(
+                            isFailed = record.isFailed,
+                            isSyncFailed = record.isSyncFailed,
+                            isPending = record.isPending,
+                            isSending = record.isSending,
+                            isSent = record.isSent,
+                            isRead = record.isRead,
+                            ourReadReceiptsEnabled = ourReadReceiptsEnabled,
+                        )
                     } else {
                         null
                     }
                     val msgId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
-                    val messageType = if (primarySlide != null) {
-                        mapSlideToMessageType(primarySlide, body.takeIf { it.isNotBlank() }, record.isOutgoing)
-                    } else {
-                        mapBodyToMessageType(
-                            body = body,
-                            senderName = senderName,
-                            jamState = jamState,
+                    val inviteKind = if (record.isOpenGroupInvitation) {
+                        runCatching { UpdateMessageData.fromJSON(json, body)?.kind as? UpdateMessageData.Kind.OpenGroupInvitation }.getOrNull()
+                    } else null
+
+                    val messageType: MessageType = when {
+                        inviteKind != null -> MessageType.CommunityInvite(
+                            name = inviteKind.groupName.ifBlank { "Community" },
+                            url = inviteKind.groupUrl,
                         )
+                        slides.size >= 2 && slides.all { it is ImageSlide || it is VideoSlide || it is GifSlide || MediaUtil.isImageType(it.contentType) || MediaUtil.isVideoType(it.contentType) } -> {
+                            MessageType.MediaAlbum(
+                                items = slides.map { s -> mapSlideToAlbumItem(s, record.isOutgoing) },
+                                caption = resolveMentionsInText(body, mentionMap).takeIf { it.isNotBlank() },
+                            )
+                        }
+                        primarySlide != null -> {
+                            mapSlideToMessageType(
+                                primarySlide,
+                                resolveMentionsInText(body, mentionMap).takeIf { it.isNotBlank() },
+                                record.isOutgoing,
+                            )
+                        }
+                        else -> {
+                            mapBodyToMessageType(
+                                body = resolveMentionsInText(body, mentionMap),
+                                senderName = senderName,
+                                jamState = jamState,
+                            )
+                        }
+                    }
+                    val embeddedLinkPreview = if (linkPreviewsEnabled && primarySlide == null) {
+                        mmsRecord?.linkPreviews?.firstOrNull()?.let { lp ->
+                            EmbeddedLinkPreview(
+                                url = lp.url,
+                                title = lp.title,
+                                domain = runCatching { Uri.parse(lp.url).host.orEmpty().removePrefix("www.") }.getOrDefault(""),
+                                thumbnailUri = lp.thumbnail?.dataUri?.toString(),
+                            )
+                        }
+                    } else {
+                        null
                     }
                     val replyTo = mmsRecord?.quote?.let { quote ->
                         MessageReply(
                             senderName = if (quote.author.isLocalNumber) myName else quote.author.displayName(),
-                            preview = quote.text?.takeIf { it.isNotBlank() }
+                            preview = quote.text?.let { resolveMentionsInText(it, mentionMap) }?.takeIf { it.isNotBlank() }
                                 ?: quote.attachment.body
                                 ?: "Attachment",
                             quotedMessageId = quote.quoteMessageId?.let {
@@ -577,14 +748,21 @@ class SessionChatRepository @Inject constructor(
                     val firstOwnReaction = reactionChips.firstOrNull { it.isFromMe }?.emoji
                         ?: reactionChips.firstOrNull()?.emoji
                     val mappedReaction = firstOwnReaction?.let(::emojiToTapback)
-                    val mediaSummary = (messageType as? MessageType.Media)?.let { m ->
-                        m.fileName.ifBlank { m.kind.name.lowercase() }
+                    val mediaSummary = when (messageType) {
+                        is MessageType.Media -> messageType.fileName.ifBlank { messageType.kind.name.lowercase() }
+                        is MessageType.MediaAlbum -> "${messageType.items.size} media items"
+                        else -> null
                     }
                     val isEdited = EditedMessageStore.isEdited(context, msgId)
                     val canEdit = record.isOutgoing &&
                         primarySlide == null &&
                         messageType is MessageType.Text &&
                         MessageEditProtocol.isWithinEditWindow(sentTs, nowMs)
+                    val senderAcctId = (record.individualRecipient.address as? Address.WithAccountId)?.accountId
+                    val isSenderAdmin = !record.isOutgoing &&
+                        (isGroup || isCommunity) &&
+                        senderAcctId != null &&
+                        ((threadRecipient?.data as? RecipientData.GroupLike)?.shouldShowAdminCrown(senderAcctId) == true)
 
                     result.add(
                         Message(
@@ -594,17 +772,22 @@ class SessionChatRepository @Inject constructor(
                             isFromMe = record.isOutgoing,
                             type = messageType,
                             timestampMs = sentTs,
+                            timestampLabel = if (sentTs > 0L) formatTimeLabel(sentTs) else null,
                             replyTo = replyTo,
                             reaction = mappedReaction,
                             reactionEmoji = firstOwnReaction,
                             reactions = reactionChips,
                             deliveryStatus = status,
+                            isSaved = msgId in dummySavedIds.value,
+                            isStarred = msgId in dummySavedIds.value,
                             senderId = record.individualRecipient.address.address,
                             expiresInMs = record.expiresIn,
                             mediaSummary = mediaSummary,
                             canDeleteForEveryone = (record.isOutgoing && !address.isLegacyGroup) || canModerateCommunity,
                             isEdited = isEdited,
                             canEdit = canEdit,
+                            isSenderAdmin = isSenderAdmin,
+                            linkPreview = embeddedLinkPreview,
                         )
                     )
                 }
@@ -620,6 +803,7 @@ class SessionChatRepository @Inject constructor(
         isOutgoing: Boolean,
     ): MessageType.Media {
         val att = slide.asAttachment()
+        val dbAtt = att as? DatabaseAttachment
         val kind = when {
             slide is AudioSlide || MediaUtil.isAudioType(slide.contentType) -> MediaAttachmentKind.AUDIO
             slide is GifSlide || MediaUtil.isGif(slide.contentType) -> MediaAttachmentKind.GIF
@@ -627,6 +811,7 @@ class SessionChatRepository @Inject constructor(
             slide is ImageSlide || MediaUtil.isImageType(slide.contentType) -> MediaAttachmentKind.PHOTO
             else -> MediaAttachmentKind.FILE
         }
+        val state = att.transferState
         return MessageType.Media(
             kind = kind,
             uri = (slide.uri ?: slide.thumbnailUri)?.toString().orEmpty(),
@@ -638,7 +823,63 @@ class SessionChatRepository @Inject constructor(
             caption = caption,
             isPendingDownload = slide.isPendingDownload,
             isUploading = isOutgoing && slide.isInProgress,
+            attachmentId = dbAtt?.attachmentId?.rowId,
+            isDownloadFailed = state == AttachmentState.FAILED.value,
+            isExpired = state == AttachmentState.EXPIRED.value,
         )
+    }
+
+    private fun mapSlideToAlbumItem(slide: Slide, isOutgoing: Boolean): MediaAlbumItem {
+        val att = slide.asAttachment()
+        val dbAtt = att as? DatabaseAttachment
+        val kind = when {
+            slide is GifSlide || MediaUtil.isGif(slide.contentType) -> MediaAttachmentKind.GIF
+            slide is VideoSlide || MediaUtil.isVideoType(slide.contentType) -> MediaAttachmentKind.VIDEO
+            else -> MediaAttachmentKind.PHOTO
+        }
+        val state = att.transferState
+        return MediaAlbumItem(
+            kind = kind,
+            uri = (slide.uri ?: slide.thumbnailUri)?.toString().orEmpty(),
+            thumbnailUri = slide.thumbnailUri?.toString(),
+            mimeType = slide.contentType,
+            fileName = slide.filename,
+            fileSizeBytes = att.size,
+            attachmentId = dbAtt?.attachmentId?.rowId,
+            isPendingDownload = slide.isPendingDownload,
+            isDownloadFailed = state == AttachmentState.FAILED.value,
+            isUploading = isOutgoing && slide.isInProgress,
+            isExpired = state == AttachmentState.EXPIRED.value,
+        )
+    }
+
+    private fun buildMentionNameMap(recipient: Recipient?): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        loginStateRepository.getLocalNumber()?.let { selfId ->
+            map[selfId.lowercase(Locale.US)] = context.getString(R.string.you)
+        }
+        when (val d = recipient?.data) {
+            is RecipientData.Group -> d.members.forEach { m ->
+                val acct = m.address.accountId.hexString.lowercase(Locale.US)
+                if (m.name.isNotBlank()) map[acct] = m.name
+            }
+            else -> Unit
+        }
+        return map
+    }
+
+    private fun resolveMentionsInText(text: String, mentionMap: Map<String, String>): String {
+        if (!text.contains('@')) return text
+        return MENTION_HEX_REGEX.replace(text) { m ->
+            val rawHex = m.groupValues[1]
+            val key = rawHex.lowercase(Locale.US)
+            val resolved = mentionMap[key] ?: runCatching {
+                AccountId.fromStringOrNull(rawHex)?.let { acct ->
+                    recipientRepository.getRecipientSync(Address.Standard(acct)).displayName()
+                }
+            }.getOrNull()
+            if (!resolved.isNullOrBlank()) "@$resolved" else m.value
+        }
     }
 
     private fun resolveBlindedSelfKey(
@@ -979,21 +1220,29 @@ class SessionChatRepository @Inject constructor(
 
             val threadId = threadDatabase.getOrCreateThreadIdFor(address)
             val quotePair = buildQuoteForReply(replyTo, threadRecipient)
-            if (quotePair != null) {
-                val (networkQuote, localQuote) = quotePair
+            val fetchedPreview = if (runCatching { textSecurePreferences.isLinkPreviewsEnabled() }.getOrDefault(false)) {
+                LinkPreviewUtil.findWhitelistedUrls(trimmed).firstOrNull()?.url?.let { url ->
+                    fetchSessionLinkPreview(url)
+                }
+            } else {
+                null
+            }
+            if (quotePair != null || fetchedPreview != null) {
+                val networkQuote = quotePair?.first
+                val localQuote = quotePair?.second
                 val expireStartedAt = if (threadRecipient.expiryMode is ExpiryMode.AfterSend) now else 0L
                 val outMsg = OutgoingMediaMessage(
                     message = message,
                     recipient = address,
                     attachments = emptyList(),
                     outgoingQuote = localQuote,
-                    linkPreview = null,
+                    linkPreview = fetchedPreview,
                     expiresInMillis = threadRecipient.expiryMode.expiryMillis,
                     expireStartedAt = expireStartedAt,
                 )
                 val insertedId = mmsDatabase.insertMessageOutbox(outMsg, threadId, false)
                 message.id = MessageId(insertedId, true)
-                messageSender.send(message, address, networkQuote, null)
+                messageSender.send(message, address, networkQuote, fetchedPreview)
             } else {
                 val insertedId = smsDatabase.insertMessageOutbox(
                     threadId,
@@ -1041,6 +1290,123 @@ class SessionChatRepository @Inject constructor(
             "sms" -> MessageId(id, false)
             "mms" -> MessageId(id, true)
             else -> null
+        }
+    }
+
+    override suspend fun sendMediaAttachments(
+        conversationId: String,
+        attachments: List<MediaUploadRequest>,
+        caption: String?,
+        replyTo: MessageReply?,
+    ) {
+        if (attachments.isEmpty()) return
+        if (attachments.size == 1) {
+            val single = attachments.first()
+            sendMediaAttachment(
+                conversationId = conversationId,
+                uriString = single.uriString,
+                mimeType = single.mimeType,
+                fileName = single.fileName,
+                isVoiceNote = single.isVoiceNote,
+                durationMs = single.durationMs,
+                caption = caption,
+                replyTo = replyTo,
+            )
+            return
+        }
+        val address = tryParseConversable(conversationId)
+        val cleanCaption = caption?.takeIf { it.isNotBlank() }
+        if (address == null || loginStateRepository.peekLoginState() == null) {
+            val albumItems = attachments.map { req ->
+                val kind = when {
+                    req.isVoiceNote || req.mimeType?.startsWith("audio/") == true -> MediaAttachmentKind.AUDIO
+                    req.mimeType?.contains("gif", ignoreCase = true) == true -> MediaAttachmentKind.GIF
+                    req.mimeType?.startsWith("video/") == true -> MediaAttachmentKind.VIDEO
+                    else -> MediaAttachmentKind.PHOTO
+                }
+                MediaAlbumItem(
+                    kind = kind,
+                    uri = req.uriString,
+                    mimeType = req.mimeType.orEmpty(),
+                    fileName = req.fileName ?: kind.name.lowercase(),
+                )
+            }
+            appendDummyMessage(
+                conversationId = conversationId,
+                type = MessageType.MediaAlbum(items = albumItems, caption = cleanCaption),
+                replyTo = replyTo,
+            )
+            return
+        }
+
+        withContext(Dispatchers.Default) {
+            val slides = attachments.mapIndexed { idx, req ->
+                val uri = Uri.parse(req.uriString)
+                val resolvedMime = req.mimeType?.takeIf { it.isNotBlank() && !it.endsWith("/*") }
+                    ?: MediaUtil.getMimeType(context, uri)
+                    ?: "application/octet-stream"
+                val resolvedName = req.fileName?.takeIf { it.isNotBlank() }
+                    ?: FilenameUtils.getFilenameFromUri(context, uri, resolvedMime)
+                val sizeBytes = resolveUriSize(uri)
+                val slideCaption = if (idx == 0) cleanCaption else null
+                when {
+                    req.isVoiceNote || MediaUtil.isAudioType(resolvedMime) ->
+                        AudioSlide(context, uri, resolvedName, sizeBytes, resolvedMime, req.isVoiceNote, req.durationMs)
+                    MediaUtil.isGif(resolvedMime) -> {
+                        val dims = runCatching { MediaUtil.getDimensions(context, resolvedMime, uri) }.getOrNull()
+                        GifSlide(context, uri, resolvedName, sizeBytes, dims?.first ?: 0, dims?.second ?: 0, slideCaption)
+                    }
+                    MediaUtil.isVideoType(resolvedMime) ->
+                        VideoSlide(context, uri, resolvedName, sizeBytes, slideCaption)
+                    MediaUtil.isImageType(resolvedMime) -> {
+                        val dims = runCatching { MediaUtil.getDimensions(context, resolvedMime, uri) }.getOrNull()
+                        ImageSlide(context, uri, resolvedName, sizeBytes, dims?.first ?: 0, dims?.second ?: 0, slideCaption)
+                    }
+                    else -> DocumentSlide(context, uri, resolvedName, resolvedMime, sizeBytes)
+                }
+            }
+            val threadRecipient = recipientRepository.getRecipientSync(address)
+            if (address is Address.Standard) {
+                beforeSendApproveIfNeeded(address, threadRecipient)
+            }
+            val now = clock.currentTimeMillis()
+            val message = VisibleMessage().apply {
+                sentTimestamp = now
+                text = cleanCaption
+                proStatusManager.addProFeatures(this)
+                applyExpiryMode(threadRecipient)
+            }
+            val threadId = threadDatabase.getOrCreateThreadIdFor(address)
+            val quotePair = buildQuoteForReply(replyTo, threadRecipient)
+            val expireStartedAt = if (threadRecipient.expiryMode is ExpiryMode.AfterSend) now else 0L
+            val outgoing = OutgoingMediaMessage(
+                message = message,
+                recipient = address,
+                attachments = slides.map { it.asAttachment() },
+                outgoingQuote = quotePair?.second,
+                linkPreview = null,
+                expiresInMillis = threadRecipient.expiryMode.expiryMillis,
+                expireStartedAt = expireStartedAt,
+            )
+            val mmsRowId = mmsDatabase.insertMessageOutbox(outgoing, threadId, false)
+            message.id = MessageId(mmsRowId, true)
+            messageSender.send(message, address, quotePair?.first, null)
+            storage.updateConversationLastSeenIfNeeded(address, now)
+            if (address is Address.Standard) {
+                openedDirectAddresses.update { it - address }
+            }
+        }
+    }
+
+    private suspend fun fetchSessionLinkPreview(url: String): LinkPreview? = withTimeoutOrNull(4_000L) {
+        withContext(Dispatchers.Main) {
+            suspendCancellableCoroutine { cont ->
+                val repo = LinkPreviewRepository()
+                val req = repo.getLinkPreview(context, url) { lp ->
+                    if (cont.isActive) cont.resumeWith(Result.success(lp))
+                }
+                cont.invokeOnCancellation { runCatching { req.cancel() } }
+            }
         }
     }
 
@@ -1409,18 +1775,33 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun acceptMessageRequest(conversationId: String) {
-        val address = tryParseStandardAddress(conversationId) ?: return
+        val address = tryParseConversable(conversationId) ?: return
         if (loginStateRepository.peekLoginState() == null) return
 
         conversationRepository.acceptMessageRequest(address)
     }
 
+    override suspend fun declineGroupInvite(conversationId: String): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId)
+            ?: error("Invalid conversation id")
+        if (loginStateRepository.peekLoginState() == null) error("Not logged in")
+        if (address is Address.Group) {
+            groupManagerV2.respondToInvitation(address.accountId, approved = false)
+        } else {
+            conversationRepository.declineMessageRequest(address)
+        }
+        Unit
+    }
+
     override suspend fun blockConversation(conversationId: String) {
-        val address = tryParseStandardAddress(conversationId) ?: return
+        val address = tryParseConversable(conversationId) ?: return
         if (loginStateRepository.peekLoginState() == null) return
 
         withContext(Dispatchers.Default) {
-            conversationRepository.setBlocked(address, true)
+            when (address) {
+                is Address.Group -> groupManagerV2.leaveGroup(address.accountId, deleteGroup = false)
+                else -> conversationRepository.setBlocked(address, true)
+            }
         }
     }
 
@@ -1434,7 +1815,7 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun deleteConversation(conversationId: String) {
-        val address = tryParseStandardAddress(conversationId)
+        val address = tryParseConversable(conversationId)
         if (address == null || loginStateRepository.peekLoginState() == null) {
             dummyConversations.update { it - conversationId }
             dummyMessages.update { it - conversationId }
@@ -1442,25 +1823,42 @@ class SessionChatRepository @Inject constructor(
         }
 
         withContext(Dispatchers.Default) {
-            val recipient = recipientRepository.getRecipientSync(address)
-            val threadId = threadDatabase.getThreadId(address)
+            when (address) {
+                is Address.Group -> {
+                    val recipient = recipientRepository.getRecipientSync(address)
+                    if (!recipient.approved) {
+                        conversationRepository.declineMessageRequest(address)
+                    } else {
+                        groupManagerV2.leaveGroup(address.accountId, deleteGroup = false)
+                    }
+                }
+                is Address.Community -> {
+                    openGroupManager.delete(address.serverUrl, address.room)
+                }
+                else -> {
+                    val recipient = recipientRepository.getRecipientSync(address)
+                    val threadId = threadDatabase.getThreadId(address)
 
-            if (recipient.isLocalNumber) {
-                if (threadId != null) {
-                    conversationRepository.clearAllMessages(threadId, null)
-                }
-            } else {
-                if (!recipient.approved) {
-                    conversationRepository.declineMessageRequest(address)
-                } else {
-                    configFactory.removeContactOrBlindedContact(address)
-                }
-                if (threadId != null) {
-                    runCatching { storage.clearAllMessages(threadId) }
-                    runCatching { threadDatabase.deleteThread(threadId) }
+                    if (recipient.isLocalNumber) {
+                        if (threadId != null) {
+                            conversationRepository.clearAllMessages(threadId, null)
+                        }
+                    } else {
+                        if (!recipient.approved) {
+                            conversationRepository.declineMessageRequest(address)
+                        } else if (address is Address.Standard || address is Address.Blinded) {
+                            configFactory.removeContactOrBlindedContact(address)
+                        }
+                        if (threadId != null) {
+                            runCatching { storage.clearAllMessages(threadId) }
+                            runCatching { threadDatabase.deleteThread(threadId) }
+                        }
+                    }
+                    if (address is Address.Standard) {
+                        openedDirectAddresses.update { it - address }
+                    }
                 }
             }
-            openedDirectAddresses.update { it - address }
             dummyMessages.update { it - conversationId }
         }
     }
@@ -1816,7 +2214,15 @@ class SessionChatRepository @Inject constructor(
                             is MessageType.LinkPreview -> sendTextMessage(targetId, t.url)
                             is MessageType.SongCard -> sendSongCard(targetId, t.title, t.artist, t.mediaId, t.durationMs, t.thumbUrl)
                             is MessageType.JamInvite -> sendJamInvite(targetId, t.title)
+                            is MessageType.CommunityInvite -> sendTextMessage(targetId, t.url)
                             is MessageType.Media -> Unit
+                            is MessageType.MediaAlbum -> sendMediaAttachments(
+                                conversationId = targetId,
+                                attachments = t.items.filter { it.uri.isNotBlank() }.map {
+                                    MediaUploadRequest(it.uri, it.mimeType, it.fileName)
+                                },
+                                caption = t.caption,
+                            )
                         }
                     }
                 }
@@ -1831,6 +2237,7 @@ class SessionChatRepository @Inject constructor(
                 is MessageType.LinkPreview -> sendTextMessage(targetId, t.url)
                 is MessageType.SongCard -> sendSongCard(targetId, t.title, t.artist, t.mediaId, t.durationMs, t.thumbUrl)
                 is MessageType.JamInvite -> sendJamInvite(targetId, t.title)
+                is MessageType.CommunityInvite -> sendTextMessage(targetId, t.url)
                 is MessageType.Media -> sendMediaAttachment(
                     conversationId = targetId,
                     uriString = t.uri,
@@ -1838,6 +2245,13 @@ class SessionChatRepository @Inject constructor(
                     fileName = t.fileName,
                     isVoiceNote = t.kind == MediaAttachmentKind.AUDIO,
                     durationMs = t.durationMs,
+                    caption = t.caption,
+                )
+                is MessageType.MediaAlbum -> sendMediaAttachments(
+                    conversationId = targetId,
+                    attachments = t.items.filter { it.uri.isNotBlank() }.map {
+                        MediaUploadRequest(it.uri, it.mimeType, it.fileName)
+                    },
                     caption = t.caption,
                 )
             }
@@ -1886,8 +2300,326 @@ class SessionChatRepository @Inject constructor(
 
     override suspend fun toggleSaved(conversationId: String, messageId: String) {
         dummySavedIds.update { current ->
-            if (messageId in current) current - messageId else current + messageId
+            val next = if (messageId in current) current - messageId else current + messageId
+            saveStarredIds(next)
+            next
         }
+    }
+
+    override suspend fun toggleStarred(conversationId: String, messageId: String) {
+        toggleSaved(conversationId, messageId)
+    }
+
+    override fun observeStarredMessages(): Flow<List<StarredMessageItem>> {
+        val dbTrigger = loginStateRepository.flowWithLoggedInState {
+            merge(
+                smsDatabase.changeNotification.map { },
+                mmsDatabase.changeNotification.map { },
+            ).onStart { emit(Unit) }
+        }.catch { emit(Unit) }
+
+        return combine(dummySavedIds, dummyMessages, dummyConversations, dbTrigger) { starredIds, dummiesByConvo, dummyConvs, _ ->
+            if (starredIds.isEmpty()) return@combine emptyList()
+            val items = ArrayList<StarredMessageItem>()
+            val myName = context.getString(R.string.you)
+
+            dummiesByConvo.forEach { (convId, msgs) ->
+                val convName = dummyConvs[convId]?.name ?: convId
+                msgs.filter { it.id in starredIds }.forEach { msg ->
+                    items.add(StarredMessageItem(convId, convName, msg.copy(isSaved = true, isStarred = true)))
+                }
+            }
+
+            if (loginStateRepository.peekLoginState() != null) {
+                starredIds.forEach { rawId ->
+                    val parsedId = parseMessageId(rawId) ?: return@forEach
+                    val record = runCatching { mmsSmsDatabase.getMessageById(parsedId) }.getOrNull() ?: return@forEach
+                    if (record.isDeleted) return@forEach
+                    val convAddress = record.recipient.address
+                    val convId = convAddress.address
+                    val convName = if (record.recipient.isLocalNumber) {
+                        context.getString(R.string.noteToSelf)
+                    } else {
+                        record.recipient.displayName()
+                    }
+                    val senderName = if (record.isOutgoing) myName else record.individualRecipient.displayName()
+                    val mmsRecord = record as? MmsMessageRecord
+                    val primarySlide = mmsRecord?.slideDeck?.slides?.firstOrNull()
+                    val msgType = if (primarySlide != null) {
+                        mapSlideToMessageType(primarySlide, record.body.takeIf { it.isNotBlank() }, record.isOutgoing)
+                    } else {
+                        mapBodyToMessageType(record.body, senderName, SessionJamBridge.state.value)
+                    }
+                    items.add(
+                        StarredMessageItem(
+                            conversationId = convId,
+                            conversationName = convName,
+                            message = Message(
+                                id = rawId,
+                                conversationId = convId,
+                                senderName = senderName,
+                                isFromMe = record.isOutgoing,
+                                type = msgType,
+                                timestampMs = record.dateSent,
+                                dayLabel = formatDayLabel(record.dateSent, clock.currentTimeMillis()),
+                                timestampLabel = formatTimeLabel(record.dateSent),
+                                isSaved = true,
+                                isStarred = true,
+                            ),
+                        )
+                    )
+                }
+            }
+            items.sortedByDescending { it.message.timestampMs }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override suspend fun resendMessage(conversationId: String, messageId: String): Result<Unit> = runCatching {
+        val parsedId = parseMessageId(messageId)
+        val address = tryParseConversable(conversationId)
+        if (parsedId != null && address != null && loginStateRepository.peekLoginState() != null) {
+            withContext(Dispatchers.Default) {
+                val record = mmsSmsDatabase.getMessageById(parsedId)
+                    ?: error("Message not found")
+                val threadRecipient = runCatching { recipientRepository.getRecipientSync(address) }.getOrNull()
+                val blinded = (address as? Address.Community)?.let { resolveBlindedSelfKey(it, threadRecipient) }
+                resendMessageUtilities.resend(
+                    accountId = loginStateRepository.getLocalNumber(),
+                    messageRecord = record,
+                    userBlindedKey = blinded,
+                )
+            }
+        } else {
+            dummyMessages.update { all ->
+                val thread = all[conversationId] ?: return@update all
+                all + (conversationId to thread.map { m ->
+                    if (m.id == messageId) m.copy(deliveryStatus = DeliveryStatus.SENT) else m
+                })
+            }
+        }
+    }
+
+    override suspend fun retryMediaDownload(
+        conversationId: String,
+        messageId: String,
+        attachmentId: Long?,
+    ): Result<Unit> = runCatching {
+        val parsedId = parseMessageId(messageId) ?: error("Invalid message id")
+        if (loginStateRepository.peekLoginState() == null) error("Not logged in")
+        withContext(Dispatchers.Default) {
+            val record = mmsSmsDatabase.getMessageById(parsedId) as? MmsMessageRecord
+                ?: error("Media message not found")
+            val attachments = record.slideDeck.slides
+                .mapNotNull { it.asAttachment() as? DatabaseAttachment }
+                .filter { attachmentId == null || it.attachmentId.rowId == attachmentId }
+            if (attachments.isNotEmpty()) {
+                attachmentDownloadHandler.retryFailedAttachments(attachments)
+            }
+        }
+    }
+
+    override suspend fun captureOpenUnreadSnapshot(conversationId: String): UnreadOpenSnapshot {
+        val address = tryParseConversable(conversationId)
+        if (address != null && loginStateRepository.peekLoginState() != null) {
+            return withContext(Dispatchers.Default) {
+                val threadId = threadDatabase.getThreadId(address) ?: return@withContext UnreadOpenSnapshot()
+                val unreadCount = runCatching { mmsSmsDatabase.getUnreadCount(address) }.getOrDefault(0)
+                if (unreadCount <= 0) return@withContext UnreadOpenSnapshot()
+                val lastSeen = storage.getLastSeen(address) ?: 0L
+                var firstUnreadId: String? = null
+                var firstUnreadTs = 0L
+                mmsSmsDatabase.getConversation(threadId, false).use { cursor ->
+                    val reader = mmsSmsDatabase.readerFor(cursor)
+                    var record = reader.next
+                    while (record != null) {
+                        val body = record.body
+                        val hasSlide = (record as? MmsMessageRecord)?.slideDeck?.slides?.isNotEmpty() == true
+                        if (!record.isOutgoing &&
+                            !record.isDeleted &&
+                            !record.isControlMessage &&
+                            !record.isUnsupportedMessage &&
+                            !body.startsWith(ListenTogetherPayload.PREFIX_LT1) &&
+                            !body.startsWith(MessageEditProtocol.PREFIX_EDIT1) &&
+                            (body.isNotBlank() || hasSlide || record.isOpenGroupInvitation) &&
+                            record.dateSent > lastSeen
+                        ) {
+                            firstUnreadId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
+                            firstUnreadTs = record.dateSent
+                            break
+                        }
+                        record = reader.next
+                    }
+                }
+                UnreadOpenSnapshot(
+                    unreadCount = unreadCount,
+                    firstUnreadMessageId = firstUnreadId,
+                    firstUnreadTimestampMs = firstUnreadTs,
+                )
+            }
+        }
+        return UnreadOpenSnapshot()
+    }
+
+    override fun observeConversationMediaTabs(conversationId: String): Flow<ConversationMediaTabs> {
+        val address = tryParseConversable(conversationId)
+        if (address == null) {
+            return dummyMessages.map { all ->
+                val msgs = all[conversationId].orEmpty()
+                buildTabsFromMessages(msgs)
+            }
+        }
+        val dbTrigger = loginStateRepository.flowWithLoggedInState {
+            merge(
+                mmsDatabase.changeNotification.map { },
+                smsDatabase.changeNotification.map { },
+            ).onStart { emit(Unit) }
+        }.catch { emit(Unit) }
+
+        return dbTrigger.map {
+            if (loginStateRepository.peekLoginState() == null) return@map ConversationMediaTabs()
+            val threadId = threadDatabase.getThreadId(address) ?: return@map ConversationMediaTabs()
+            val nowMs = clock.currentTimeMillis()
+            val mediaItems = ArrayList<ConversationMediaItem>()
+            val docsItems = ArrayList<ConversationMediaItem>()
+            val voiceItems = ArrayList<ConversationMediaItem>()
+            val linkItems = ArrayList<ConversationLinkItem>()
+
+            mediaDatabase.getGalleryMediaForThread(threadId).use { c ->
+                while (c.moveToNext()) {
+                    val mr = MediaDatabase.MediaRecord.from(context, c)
+                    val att = mr.attachment ?: continue
+                    val uriStr = att.dataUri?.toString().orEmpty()
+                    if (uriStr.isBlank()) continue
+                    val kind = when {
+                        MediaUtil.isGif(att.contentType) -> MediaAttachmentKind.GIF
+                        MediaUtil.isVideoType(att.contentType) -> MediaAttachmentKind.VIDEO
+                        else -> MediaAttachmentKind.PHOTO
+                    }
+                    mediaItems.add(
+                        ConversationMediaItem(
+                            id = "att_${att.attachmentId.rowId}",
+                            messageId = "mms:${att.mmsId}",
+                            uri = uriStr,
+                            thumbnailUri = att.thumbnailUri?.toString(),
+                            kind = kind,
+                            mimeType = att.contentType,
+                            fileName = att.filename.orEmpty(),
+                            fileSizeBytes = att.size,
+                            timestampMs = mr.date,
+                            dateLabel = formatDayLabel(mr.date, nowMs),
+                            senderName = if (mr.isOutgoing) context.getString(R.string.you) else (mr.address?.let { runCatching { recipientRepository.getRecipientSync(it).displayName() }.getOrNull() } ?: ""),
+                            attachmentId = att.attachmentId.rowId,
+                        )
+                    )
+                }
+            }
+
+            mediaDatabase.getDocumentMediaForThread(threadId).use { c ->
+                while (c.moveToNext()) {
+                    val mr = MediaDatabase.MediaRecord.from(context, c)
+                    val att = mr.attachment ?: continue
+                    val uriStr = att.dataUri?.toString().orEmpty()
+                    val isAudio = att.isVoiceNote || MediaUtil.isAudioType(att.contentType)
+                    val item = ConversationMediaItem(
+                        id = "att_${att.attachmentId.rowId}",
+                        messageId = "mms:${att.mmsId}",
+                        uri = uriStr,
+                        kind = if (isAudio) MediaAttachmentKind.AUDIO else MediaAttachmentKind.FILE,
+                        mimeType = att.contentType,
+                        fileName = att.filename?.takeIf { it.isNotBlank() } ?: if (isAudio) "Voice message" else "Document",
+                        fileSizeBytes = att.size,
+                        durationMs = att.audioDurationMs,
+                        timestampMs = mr.date,
+                        dateLabel = formatDayLabel(mr.date, nowMs),
+                        senderName = if (mr.isOutgoing) context.getString(R.string.you) else "",
+                        attachmentId = att.attachmentId.rowId,
+                    )
+                    if (isAudio) voiceItems.add(item) else docsItems.add(item)
+                }
+            }
+
+            mmsSmsDatabase.getConversation(threadId, true).use { cursor ->
+                val reader = mmsSmsDatabase.readerFor(cursor)
+                var record = reader.next
+                while (record != null) {
+                    if (!record.isDeleted && !record.isControlMessage) {
+                        val mmsRecord = record as? MmsMessageRecord
+                        val msgId = "${if (record.isMms) "mms" else "sms"}:${record.id}"
+                        val sender = if (record.isOutgoing) context.getString(R.string.you) else record.individualRecipient.displayName()
+                        val lp = mmsRecord?.linkPreviews?.firstOrNull()
+                        if (lp != null) {
+                            linkItems.add(
+                                ConversationLinkItem(
+                                    id = "lp_$msgId",
+                                    messageId = msgId,
+                                    url = lp.url,
+                                    title = lp.title.ifBlank { lp.url },
+                                    domain = runCatching { Uri.parse(lp.url).host.orEmpty().removePrefix("www.") }.getOrDefault(""),
+                                    senderName = sender,
+                                    timestampMs = record.dateSent,
+                                    dateLabel = formatDayLabel(record.dateSent, nowMs),
+                                )
+                            )
+                        } else if (record.body.contains("https://", ignoreCase = true) || record.body.contains("http://", ignoreCase = true)) {
+                            LinkPreviewUtil.findWhitelistedUrls(record.body).forEachIndexed { idx, link ->
+                                linkItems.add(
+                                    ConversationLinkItem(
+                                        id = "url_${msgId}_$idx",
+                                        messageId = msgId,
+                                        url = link.url,
+                                        title = link.url,
+                                        domain = runCatching { Uri.parse(link.url).host.orEmpty().removePrefix("www.") }.getOrDefault(""),
+                                        senderName = sender,
+                                        timestampMs = record.dateSent,
+                                        dateLabel = formatDayLabel(record.dateSent, nowMs),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    record = reader.next
+                }
+            }
+
+            ConversationMediaTabs(
+                media = mediaItems,
+                links = linkItems,
+                docs = docsItems,
+                voice = voiceItems,
+            )
+        }.flowOn(Dispatchers.Default)
+    }
+
+    private fun buildTabsFromMessages(msgs: List<Message>): ConversationMediaTabs {
+        val media = mutableListOf<ConversationMediaItem>()
+        val docs = mutableListOf<ConversationMediaItem>()
+        val voice = mutableListOf<ConversationMediaItem>()
+        val links = mutableListOf<ConversationLinkItem>()
+        msgs.forEach { m ->
+            when (val t = m.type) {
+                is MessageType.Media -> {
+                    val item = ConversationMediaItem(m.id, m.id, t.uri, t.thumbnailUri, t.kind, t.mimeType, t.fileName, t.fileSizeBytes, t.durationMs, m.timestampMs, m.dayLabel.orEmpty(), m.senderName, t.attachmentId)
+                    when (t.kind) {
+                        MediaAttachmentKind.PHOTO, MediaAttachmentKind.VIDEO, MediaAttachmentKind.GIF -> media.add(item)
+                        MediaAttachmentKind.FILE -> docs.add(item)
+                        MediaAttachmentKind.AUDIO -> voice.add(item)
+                    }
+                }
+                is MessageType.MediaAlbum -> t.items.forEachIndexed { idx, a ->
+                    media.add(ConversationMediaItem("${m.id}_$idx", m.id, a.uri, a.thumbnailUri, a.kind, a.mimeType, a.fileName, a.fileSizeBytes, 0L, m.timestampMs, m.dayLabel.orEmpty(), m.senderName, a.attachmentId))
+                }
+                is MessageType.LinkPreview -> links.add(ConversationLinkItem(m.id, m.id, t.url, t.title, t.domain, m.senderName, m.timestampMs, m.dayLabel.orEmpty()))
+                else -> m.linkPreview?.let { lp ->
+                    links.add(ConversationLinkItem(m.id, m.id, lp.url, lp.title, lp.domain, m.senderName, m.timestampMs, m.dayLabel.orEmpty()))
+                }
+            }
+        }
+        return ConversationMediaTabs(media, links, docs, voice)
+    }
+
+    override suspend fun setConversationWallpaper(conversationId: String, wallpaperId: String) {
+        saveWallpaper(conversationId, wallpaperId)
+        wallpapersFlow.update { it + (conversationId to wallpaperId) }
     }
 
     override suspend fun toggleJamJoined(conversationId: String, messageId: String) {
@@ -1944,6 +2676,18 @@ class SessionChatRepository @Inject constructor(
 
     override suspend fun createGroup(name: String, members: List<String>): String {
         val clean = name.trim().ifBlank { "New Group" }
+        val accountIds = members.mapNotNull { AccountId.fromStringOrNull(it.trim()) }.toSet()
+        if (loginStateRepository.peekLoginState() != null && accountIds.isNotEmpty()) {
+            return withContext(Dispatchers.Default) {
+                val created = groupManagerV2.createGroup(
+                    groupName = clean,
+                    groupDescription = "",
+                    members = accountIds,
+                )
+                created.address.address
+            }
+        }
+
         val id = "dummy-group:${clock.currentTimeMillis()}"
         dummyConversations.update { current ->
             current + (id to Conversation(
@@ -1955,27 +2699,287 @@ class SessionChatRepository @Inject constructor(
                 isGroup = true,
                 participants = listOf(context.getString(R.string.you)) + members,
                 admins = listOf(context.getString(R.string.you)),
+                isAdmin = true,
             ))
         }
         return id
     }
 
     override suspend fun joinCommunity(url: String): String {
-        val clean = url.trim().ifBlank { "https://session.community" }
-        val name = clean.substringAfterLast('/').ifBlank { "Community" }
-        val id = "dummy-community:${clean.hashCode()}"
+        val clean = url.trim()
+        if (loginStateRepository.peekLoginState() != null && clean.isNotBlank()) {
+            val info = runCatching { CommunityUrlParser.parse(clean) }.getOrNull()
+            if (info != null) {
+                withContext(Dispatchers.Default) {
+                    openGroupManager.add(
+                        server = info.baseUrl,
+                        room = info.room,
+                        publicKey = info.pubKeyHex,
+                    )
+                }
+                return Address.Community(serverUrl = info.baseUrl, room = info.room).address
+            }
+        }
+        val fallback = clean.ifBlank { "https://session.community" }
+        val name = fallback.substringAfterLast('/').ifBlank { "Community" }
+        val id = "dummy-community:${fallback.hashCode()}"
         dummyConversations.update { current ->
             if (id in current) current else current + (id to Conversation(
                 id = id,
                 name = name,
-                avatarSeed = clean,
+                avatarSeed = fallback,
                 lastMessage = "Joined community",
                 timestamp = "Now",
                 isCommunity = true,
-                communityUrl = clean,
+                communityUrl = fallback,
             ))
         }
         return id
+    }
+
+    override fun observeGroupMembers(conversationId: String): Flow<List<GroupMemberItem>> {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: return flowOf(emptyList())
+        val trigger = loginStateRepository.flowWithLoggedInState {
+            recipientSettingsDatabase.changeNotification.map { }.onStart { emit(Unit) }
+        }.catch { emit(Unit) }
+        return trigger.map {
+            if (loginStateRepository.peekLoginState() == null) return@map emptyList()
+            val selfId = loginStateRepository.getLocalNumber()
+            val recipient = runCatching { recipientRepository.getRecipientSync(address) }.getOrNull()
+            val groupData = recipient?.data as? RecipientData.Group ?: return@map emptyList()
+            val rawMembersWithStatus = runCatching {
+                configFactory.withGroupConfigs(address.accountId) { cfg ->
+                    cfg.groupMembers.all().associate { gm -> gm.accountId() to cfg.groupMembers.status(gm) }
+                }
+            }.getOrDefault(emptyMap())
+            groupData.members.map { m ->
+                val hex = m.address.accountId.hexString
+                val status = rawMembersWithStatus[hex]
+                val role = when {
+                    m.isAdmin -> GroupMemberRole.ADMIN
+                    status == GroupMember.Status.INVITE_SENT || status == GroupMember.Status.INVITE_NOT_SENT -> GroupMemberRole.PENDING
+                    status == GroupMember.Status.INVITE_FAILED -> GroupMemberRole.FAILED
+                    else -> GroupMemberRole.STANDARD
+                }
+                GroupMemberItem(
+                    id = hex,
+                    name = if (hex == selfId) context.getString(R.string.you) else m.name.ifBlank { hex.take(10) },
+                    isAdmin = m.isAdmin,
+                    isMe = hex == selfId,
+                    role = role,
+                    statusText = when (role) {
+                        GroupMemberRole.ADMIN -> "Admin"
+                        GroupMemberRole.PENDING -> "Invited"
+                        GroupMemberRole.FAILED -> "Invite failed"
+                        GroupMemberRole.STANDARD -> null
+                    },
+                )
+            }.sortedWith(compareByDescending<GroupMemberItem> { it.isMe }.thenByDescending { it.isAdmin }.thenBy { it.name })
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override suspend fun updateGroupName(conversationId: String, newName: String): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: error("Not a group")
+        val cleaned = newName.trim().takeIf { it.isNotBlank() } ?: error("Name cannot be empty")
+        withContext(Dispatchers.Default) {
+            groupManagerV2.setName(address.accountId, cleaned)
+        }
+    }
+
+    override suspend fun updateGroupPhoto(conversationId: String, uriString: String): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: error("Not a group")
+        val uri = Uri.parse(uriString)
+        val pictureBytes = withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }?.takeIf { it.isNotEmpty() } ?: error("Could not read image")
+
+        withContext(Dispatchers.IO) {
+            val encrypted = attachmentProcessor.encryptDeterministically(
+                plaintext = pictureBytes,
+                domain = Attachments.Domain.ProfilePic,
+            )
+            val fileServer = textSecurePreferences.alternativeFileServer ?: FileServerApis.DEFAULT_FILE_SERVER
+            val uploadResult = serverApiExecutor.execute(
+                ServerApiRequest(
+                    fileServer = fileServer,
+                    api = fileUploadApiFactory.create(
+                        fileServer = fileServer,
+                        data = encrypted.ciphertext,
+                        usedDeterministicEncryption = true,
+                        customExpiresSeconds = null,
+                    )
+                )
+            )
+            val remoteFile = RemoteFile.Encrypted(url = uploadResult.fileUrl, key = Bytes(encrypted.key))
+            localEncryptedFileOutputStreamFactory.create(
+                file = AvatarDownloadManager.computeFileName(context, remoteFile),
+                meta = FileMetadata(),
+            ).use { out ->
+                out.write(pictureBytes)
+            }
+            configFactory.withMutableGroupConfigs(address.accountId) { configs ->
+                configs.groupInfo.setProfilePic(remoteFile.toUserPic())
+            }
+        }
+        Unit
+    }
+
+    override suspend fun addGroupMembers(conversationId: String, memberIds: List<String>): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: error("Not a group")
+        val accounts = memberIds.mapNotNull { AccountId.fromStringOrNull(it.trim()) }
+        if (accounts.isEmpty()) error("No valid Session IDs")
+        withContext(Dispatchers.Default) {
+            groupManagerV2.inviteMembers(address.accountId, accounts, shareHistory = true, isReinvite = false)
+        }
+    }
+
+    override suspend fun removeGroupMembers(
+        conversationId: String,
+        memberIds: List<String>,
+        removeMessages: Boolean,
+    ): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: error("Not a group")
+        val accounts = memberIds.mapNotNull { AccountId.fromStringOrNull(it.trim()) }
+        if (accounts.isEmpty()) error("No valid members")
+        withContext(Dispatchers.Default) {
+            groupManagerV2.removeMembers(address.accountId, accounts, removeMessages = removeMessages)
+        }
+    }
+
+    override suspend fun promoteGroupAdmins(conversationId: String, memberIds: List<String>): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+            ?: error("Not a group")
+        val accounts = memberIds.mapNotNull { AccountId.fromStringOrNull(it.trim()) }
+        if (accounts.isEmpty()) error("No valid members")
+        withContext(Dispatchers.Default) {
+            groupManagerV2.promoteMember(address.accountId, accounts, isRepromote = false)
+        }
+    }
+
+    override suspend fun demoteGroupAdmins(conversationId: String, memberIds: List<String>): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Session Groups v2 does not support demoting admins; only promoting or removing."))
+
+    override suspend fun deleteGroup(conversationId: String): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Group
+        if (address != null && loginStateRepository.peekLoginState() != null) {
+            withContext(Dispatchers.Default) {
+                groupManagerV2.leaveGroup(address.accountId, deleteGroup = true)
+            }
+        } else {
+            dummyConversations.update { it - conversationId }
+            dummyMessages.update { it - conversationId }
+        }
+    }
+
+    override suspend fun inviteToCommunity(conversationId: String, contactIds: List<String>): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Community
+            ?: error("Not a community")
+        val communityRecipient = recipientRepository.getRecipientSync(address)
+        val targets = contactIds.mapNotNull { tryParseConversable(it) }
+        if (targets.isEmpty()) error("No contacts selected")
+        withContext(Dispatchers.Default) {
+            conversationRepository.inviteContactsToCommunity(communityRecipient, targets)
+        }
+    }
+
+    override suspend fun banCommunityUser(
+        conversationId: String,
+        senderId: String,
+        deleteAllMessages: Boolean,
+    ): Result<Unit> = runCatching {
+        val address = tryParseConversable(conversationId) as? Address.Community
+            ?: error("Not a community")
+        val accountId = AccountId.fromStringOrNull(senderId) ?: error("Invalid sender id")
+        withContext(Dispatchers.Default) {
+            val res = if (deleteAllMessages) {
+                conversationRepository.banAndDeleteAll(address, accountId)
+            } else {
+                conversationRepository.banUser(address, accountId)
+            }
+            res.getOrThrow()
+        }
+    }.map { }
+
+    override fun observeMentionCandidates(conversationId: String, query: String): Flow<List<MentionCandidate>> {
+        val address = tryParseConversable(conversationId) ?: return flowOf(emptyList())
+        return flowOf(address).map { addr ->
+            if (loginStateRepository.peekLoginState() == null) return@map emptyList()
+            val q = query.trim().lowercase(Locale.US)
+            val candidates = ArrayList<MentionCandidate>()
+            val selfId = loginStateRepository.getLocalNumber()
+            if (addr.isGroupOrCommunity) {
+                candidates.add(MentionCandidate(accountId = "all", displayName = "All", isAllMention = true))
+            }
+            val recipient = runCatching { recipientRepository.getRecipientSync(addr) }.getOrNull()
+            when (val data = recipient?.data) {
+                is RecipientData.Group -> {
+                    data.members.filter { it.address.address != selfId }.forEach { m ->
+                        candidates.add(
+                            MentionCandidate(
+                                accountId = m.address.accountId.hexString,
+                                displayName = m.name.ifBlank { m.address.accountId.hexString.take(10) },
+                                isAdmin = m.isAdmin,
+                            )
+                        )
+                    }
+                }
+                is RecipientData.Community -> {
+                    val threadId = threadDatabase.getThreadId(addr)
+                    if (threadId != null) {
+                        val seen = HashSet<String>()
+                        mmsSmsDatabase.getConversation(threadId, true).use { cursor ->
+                            val reader = mmsSmsDatabase.readerFor(cursor)
+                            var record = reader.next
+                            var scanned = 0
+                            while (record != null && scanned < 80) {
+                                scanned++
+                                if (!record.isOutgoing) {
+                                    val senderAddr = record.individualRecipient.address
+                                    val senderKey = senderAddr.address
+                                    if (seen.add(senderKey)) {
+                                        val isAdmin = (senderAddr as? Address.WithAccountId)?.accountId?.let {
+                                            data.shouldShowAdminCrown(it)
+                                        } == true
+                                        candidates.add(
+                                            MentionCandidate(
+                                                accountId = senderKey,
+                                                displayName = record.individualRecipient.displayName(),
+                                                isAdmin = isAdmin,
+                                            )
+                                        )
+                                    }
+                                }
+                                record = reader.next
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+            if (q.isEmpty()) candidates else candidates.filter {
+                it.displayName.lowercase(Locale.US).contains(q)
+            }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    override fun onTypingStarted(conversationId: String) {
+        val address = tryParseConversable(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+        if (!runCatching { textSecurePreferences.isTypingIndicatorsEnabled() }.getOrDefault(false)) return
+        val threadId = threadDatabase.getThreadId(address) ?: return
+        typingStatusSender.onTypingStarted(threadId)
+    }
+
+    override fun onTypingStopped(conversationId: String) {
+        val address = tryParseConversable(conversationId) ?: return
+        if (loginStateRepository.peekLoginState() == null) return
+        val threadId = threadDatabase.getThreadId(address) ?: return
+        typingStatusSender.onTypingStopped(threadId)
     }
 
     override suspend fun setDisappearing(
@@ -1998,6 +3002,16 @@ class SessionChatRepository @Inject constructor(
     }
 
     override suspend fun leaveConversation(conversationId: String) {
+        val address = tryParseConversable(conversationId)
+        if (address != null && loginStateRepository.peekLoginState() != null) {
+            withContext(Dispatchers.Default) {
+                when (address) {
+                    is Address.Group -> groupManagerV2.leaveGroup(address.accountId, deleteGroup = false)
+                    is Address.Community -> openGroupManager.delete(address.serverUrl, address.room)
+                    else -> deleteConversation(conversationId)
+                }
+            }
+        }
         dummyConversations.update { it - conversationId }
         dummyMessages.update { it - conversationId }
     }
@@ -2076,7 +3090,11 @@ class SessionChatRepository @Inject constructor(
 
     companion object {
         private const val TAG = "SessionChatRepository"
-        private const val MESSAGE_HEADER_GAP_MS = 15 * 60 * 1000L
+        private const val MESSAGE_HEADER_GAP_MS = 5 * 60 * 1000L
+        private const val PREFS_STARRED = "bitchord_starred_messages"
+        private const val KEY_STARRED_IDS = "starred_ids"
+        private const val PREFS_WALLPAPER = "bitchord_chat_wallpapers"
+        private val MENTION_HEX_REGEX = Regex("@([0-9a-fA-F]{66})")
 
         /**
          * Merges Session DB messages and locally created non-Session messages sorted by

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,17 +26,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.music.bitchord.data.chat.ChatWallpaperOption
+import com.music.bitchord.data.chat.DEFAULT_CHAT_WALLPAPERS
+import com.music.bitchord.data.chat.MediaUploadRequest
+import com.music.bitchord.data.chat.StarredMessageItem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -100,6 +111,7 @@ private val DELETE_ACTION_RED = Color(0xFFFF3B30)
 internal fun MessageLongPressOverlay(
     message: Message?,
     quickEmojis: List<String> = DEFAULT_QUICK_REACTION_EMOJIS,
+    canBanCommunityUser: Boolean = false,
     hazeState: HazeState,
     backdrop: Backdrop,
     onDismiss: () -> Unit,
@@ -109,8 +121,10 @@ internal fun MessageLongPressOverlay(
     onCopy: (Message) -> Unit,
     onForward: (Message) -> Unit,
     onEdit: (Message) -> Unit,
-    onSave: (Message) -> Unit,
+    onStar: (Message) -> Unit,
+    onSelect: (Message) -> Unit,
     onInfo: (Message) -> Unit,
+    onBanUser: (Message, Boolean) -> Unit = { _, _ -> },
     onDelete: (Message) -> Unit,
     bubblePreview: @Composable (Message) -> Unit,
 ) {
@@ -241,16 +255,24 @@ internal fun MessageLongPressOverlay(
                         },
                     )
                 }
-                if (message.type is MessageType.Media) {
-                    IosMenuRow(
-                        label = "Save",
-                        icon = SfIcons.Download,
-                        onClick = {
-                            onSave(message)
-                            onDismiss()
-                        },
-                    )
-                }
+                val starred = message.isStarred || message.isSaved
+                IosMenuRow(
+                    label = if (starred) "Unstar" else "Star",
+                    icon = if (starred) SfIcons.StarFill else SfIcons.Star,
+                    iconTint = if (starred) Color(0xFFFFD60A) else Color.Unspecified,
+                    onClick = {
+                        onStar(message)
+                        onDismiss()
+                    },
+                )
+                IosMenuRow(
+                    label = "Select",
+                    icon = SfIcons.CheckCircleFill,
+                    onClick = {
+                        onSelect(message)
+                        onDismiss()
+                    },
+                )
                 IosMenuRow(
                     label = "Info",
                     icon = SfIcons.Info,
@@ -259,6 +281,28 @@ internal fun MessageLongPressOverlay(
                         onDismiss()
                     },
                 )
+                if (canBanCommunityUser && !message.isFromMe && !message.senderId.isNullOrBlank()) {
+                    IosMenuRow(
+                        label = "Ban User",
+                        icon = SfIcons.Block,
+                        iconTint = DELETE_ACTION_RED,
+                        labelColor = DELETE_ACTION_RED,
+                        onClick = {
+                            onBanUser(message, false)
+                            onDismiss()
+                        },
+                    )
+                    IosMenuRow(
+                        label = "Ban & Delete All",
+                        icon = SfIcons.DeleteSweep,
+                        iconTint = DELETE_ACTION_RED,
+                        labelColor = DELETE_ACTION_RED,
+                        onClick = {
+                            onBanUser(message, true)
+                            onDismiss()
+                        },
+                    )
+                }
                 IosMenuSeparator()
                 IosMenuRow(
                     label = "Delete",
@@ -417,9 +461,191 @@ internal fun MessageReactionCornerPill(
     }
 }
 
+private val READ_BLUE_CHECK = Color(0xFF34B7F1)
+
+/**
+ * Telegram/WhatsApp-style single-row bubble footer inside the bubble:
+ * reaction chips on the left (mine highlighted, tap toggles directly),
+ * then "edited" (never edit time), time, and outgoing status icon on the right.
+ */
+@Composable
+internal fun MessageBubbleFooter(
+    message: Message,
+    secondaryColor: Color,
+    isOnPrimaryBubble: Boolean,
+    onToggleReactionChip: (String) -> Unit,
+    onResendFailed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val chips = remember(message.reactions, message.reaction, message.reactionEmoji) {
+        if (message.reactions.isNotEmpty()) {
+            message.reactions
+        } else {
+            val fallback = message.reactionEmoji?.takeIf { it.isNotBlank() } ?: when (message.reaction) {
+                MessageReaction.HEART -> "❤️"
+                MessageReaction.THUMBS_UP -> "👍"
+                MessageReaction.THUMBS_DOWN -> "👎"
+                MessageReaction.HAHA -> "😂"
+                MessageReaction.EXCLAMATION -> "‼️"
+                MessageReaction.QUESTION -> "❓"
+                null -> null
+            }
+            if (fallback != null) listOf(ReactionChip(emoji = fallback, count = 1, isFromMe = false))
+            else emptyList()
+        }
+    }
+    val timeText = message.timestampLabel.orEmpty()
+    val hasFooterRight = message.isEdited || timeText.isNotEmpty() || message.isFromMe
+    if (chips.isEmpty() && !hasFooterRight) return
+
+    val blue = imessageBlue()
+    val dark = isChatDarkTheme()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        if (chips.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                chips.take(5).forEach { chip ->
+                    val chipBg = when {
+                        chip.isFromMe && isOnPrimaryBubble -> Color.White.copy(alpha = 0.28f)
+                        chip.isFromMe -> blue.copy(alpha = 0.22f)
+                        isOnPrimaryBubble -> Color.Black.copy(alpha = 0.16f)
+                        dark -> Color.White.copy(alpha = 0.09f)
+                        else -> Color.Black.copy(alpha = 0.06f)
+                    }
+                    val chipBorder = when {
+                        chip.isFromMe && isOnPrimaryBubble -> Color.White.copy(alpha = 0.72f)
+                        chip.isFromMe -> blue
+                        else -> Color.Transparent
+                    }
+                    val countColor = when {
+                        chip.isFromMe && isOnPrimaryBubble -> Color.White
+                        chip.isFromMe -> if (dark) Color.White else blue
+                        isOnPrimaryBubble -> Color.White.copy(alpha = 0.90f)
+                        else -> secondaryColor
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier
+                            .height(21.dp)
+                            .clip(CircleShape)
+                            .background(chipBg)
+                            .then(
+                                if (chipBorder != Color.Transparent) {
+                                    Modifier.border(1.dp, chipBorder, CircleShape)
+                                } else Modifier
+                            )
+                            .clickable { onToggleReactionChip(chip.emoji) }
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        Text(text = chip.emoji, fontSize = 11.sp)
+                        Text(
+                            text = chip.count.toString(),
+                            color = countColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (message.isEdited) {
+                Text(
+                    text = "edited",
+                    color = secondaryColor,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                )
+            }
+            if (timeText.isNotEmpty()) {
+                Text(
+                    text = timeText,
+                    color = secondaryColor,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                )
+            }
+            if (message.isFromMe) {
+                val status = message.deliveryStatus ?: DeliveryStatus.SENT
+                when (status) {
+                    DeliveryStatus.SENDING -> {
+                        Icon(
+                            imageVector = SfIcons.Clock,
+                            contentDescription = "Sending",
+                            tint = secondaryColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    DeliveryStatus.SENT -> {
+                        Icon(
+                            imageVector = SfIcons.Check,
+                            contentDescription = "Sent",
+                            tint = secondaryColor,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    DeliveryStatus.READ -> {
+                        Box(modifier = Modifier.width(17.dp).height(13.dp)) {
+                            Icon(
+                                imageVector = SfIcons.Check,
+                                contentDescription = "Read",
+                                tint = READ_BLUE_CHECK,
+                                modifier = Modifier.size(13.dp).align(Alignment.CenterStart),
+                            )
+                            Icon(
+                                imageVector = SfIcons.Check,
+                                contentDescription = null,
+                                tint = READ_BLUE_CHECK,
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .align(Alignment.CenterEnd)
+                                    .offset(x = (-1).dp),
+                            )
+                        }
+                    }
+                    DeliveryStatus.FAILED -> {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(DELETE_ACTION_RED)
+                                .clickable(onClick = onResendFailed),
+                        ) {
+                            Text(
+                                text = "!",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Glass attachment menu opened from the composer's "+" button:
- * Camera, Photos, GIF, Files, Audio, Share Song, Jam Invite.
+ * Camera, Photos & video, Files, Audio, GIF, Share Song, Jam Invite.
  */
 @Composable
 internal fun ComposerAttachGlassMenu(
@@ -446,7 +672,7 @@ internal fun ComposerAttachGlassMenu(
     ) {
         Column(
             modifier = Modifier
-                .width(224.dp)
+                .width(232.dp)
                 .padding(bottom = 10.dp)
                 .iosMenuPanel(
                     translucent = true,
@@ -456,10 +682,10 @@ internal fun ComposerAttachGlassMenu(
                 .padding(vertical = 6.dp),
         ) {
             IosMenuRow(label = "Camera", icon = SfIcons.Camera, onClick = onCamera)
-            IosMenuRow(label = "Photos", icon = SfIcons.Photos, onClick = onPhotos)
-            IosMenuRow(label = "GIF", icon = SfIcons.Gif, onClick = onGif)
+            IosMenuRow(label = "Photos & video", icon = SfIcons.Photos, onClick = onPhotos)
             IosMenuRow(label = "Files", icon = SfIcons.Document, onClick = onFiles)
             IosMenuRow(label = "Audio", icon = SfIcons.Mic, onClick = onAudio)
+            IosMenuRow(label = "GIF", icon = SfIcons.Gif, onClick = onGif)
             IosMenuSeparator()
             IosMenuRow(
                 label = "Share Song",
@@ -785,16 +1011,18 @@ internal fun FullEmojiPickerSheet(
 @Composable
 internal fun ForwardMessageGlassSheet(
     message: Message?,
+    selectedCount: Int = if (message != null) 1 else 0,
     conversations: List<Conversation>,
     hazeState: HazeState,
     backdrop: Backdrop,
     onForward: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (message == null) return
+    if (message == null && selectedCount <= 0) return
+    val sheetKey = message?.id ?: "multi_$selectedCount"
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val selectedIds = remember(message.id) { mutableStateListOf<String>() }
-    var search by remember(message.id) { mutableStateOf("") }
+    val selectedIds = remember(sheetKey) { mutableStateListOf<String>() }
+    var search by remember(sheetKey) { mutableStateOf("") }
     val contentColor = chatGlassContentColor()
     val blue = imessageBlue()
     val visibleChats = remember(conversations, search) {
@@ -828,7 +1056,7 @@ internal fun ForwardMessageGlassSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Forward to",
+                    text = if (selectedCount > 1) "Forward $selectedCount messages to" else "Forward to",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = contentColor,
@@ -981,9 +1209,10 @@ internal fun MessageInfoDialog(
     if (message == null) return
     val statusText = when (message.deliveryStatus) {
         DeliveryStatus.READ -> "Read"
-        DeliveryStatus.DELIVERED -> "Delivered"
         DeliveryStatus.SENT -> "Sent"
-        null -> if (message.isFromMe) "Delivered" else "Received"
+        DeliveryStatus.SENDING -> "Sending"
+        DeliveryStatus.FAILED -> "Failed"
+        null -> if (message.isFromMe) "Sent" else "Received"
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1045,4 +1274,411 @@ internal fun MessageInfoDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MultiMediaCaptionSheet(
+    attachments: List<MediaUploadRequest>,
+    hazeState: HazeState,
+    backdrop: Backdrop,
+    onRemoveAt: (Int) -> Unit,
+    onSend: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (attachments.isEmpty()) return
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var caption by remember { mutableStateOf("") }
+    val contentColor = chatGlassContentColor()
+    val blue = imessageBlue()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = PAGE_GUTTER, vertical = 12.dp)
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (attachments.size == 1) "Send attachment" else "Send ${attachments.size} items",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Cancel",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentColor.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(attachments) { idx, item ->
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(contentColor.copy(alpha = 0.08f)),
+                    ) {
+                        if (item.mimeType?.startsWith("image/") == true || item.mimeType?.startsWith("video/") == true || item.mimeType == null) {
+                            AsyncImage(
+                                model = item.uriString,
+                                contentDescription = item.fileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = SfIcons.Document,
+                                contentDescription = item.fileName,
+                                tint = contentColor,
+                                modifier = Modifier.align(Alignment.Center).size(30.dp),
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .clickable { onRemoveAt(idx) },
+                        ) {
+                            Text("×", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(contentColor.copy(alpha = 0.08f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    if (caption.isEmpty()) {
+                        Text(
+                            text = "Add a caption…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = contentColor.copy(alpha = 0.45f),
+                        )
+                    }
+                    BasicTextField(
+                        value = caption,
+                        onValueChange = { caption = it },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = contentColor),
+                        cursorBrush = SolidColor(blue),
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(blue)
+                        .clickable { onSend(caption.trim().takeIf { it.isNotBlank() }) },
+                ) {
+                    Icon(
+                        imageVector = SfIcons.SendUp,
+                        contentDescription = "Send",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StarredMessagesSheet(
+    starredItems: List<StarredMessageItem>,
+    hazeState: HazeState,
+    backdrop: Backdrop,
+    onUnstar: (conversationId: String, messageId: String) -> Unit,
+    onOpenMessage: (conversationId: String, messageId: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val contentColor = chatGlassContentColor()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = 0.35f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = PAGE_GUTTER, vertical = 12.dp)
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Icon(
+                    imageVector = SfIcons.StarFill,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD60A),
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Starred Messages",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Done",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = imessageBlue(),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (starredItems.isEmpty()) {
+                Text(
+                    text = "No starred messages yet. Tap & hold any message to Star it locally.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor.copy(alpha = 0.65f),
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                ) {
+                    items(starredItems, key = { "${it.conversationId}:${it.message.id}" }) { item ->
+                        val preview = when (val t = item.message.type) {
+                            is MessageType.Text -> t.text
+                            is MessageType.LinkPreview -> t.url
+                            is MessageType.SongCard -> "${t.title} — ${t.artist}"
+                            is MessageType.JamInvite -> "Jam: ${t.title}"
+                            is MessageType.CommunityInvite -> "Community: ${t.name}"
+                            is MessageType.Media -> t.caption?.takeIf { it.isNotBlank() } ?: t.fileName.ifBlank { t.kind.name.lowercase() }
+                            is MessageType.MediaAlbum -> t.caption?.takeIf { it.isNotBlank() } ?: "${t.items.size} media items"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(contentColor.copy(alpha = 0.06f))
+                                .clickable {
+                                    onDismiss()
+                                    onOpenMessage(item.conversationId, item.message.id)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "${item.message.senderName} · ${item.conversationName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = preview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentColor.copy(alpha = 0.8f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                item.message.timestampLabel?.let { lbl ->
+                                    Text(
+                                        text = listOfNotNull(item.message.dayLabel, lbl).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = contentColor.copy(alpha = 0.5f),
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = SfIcons.StarFill,
+                                contentDescription = "Unstar",
+                                tint = Color(0xFFFFD60A),
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onUnstar(item.conversationId, item.message.id) }
+                                    .padding(4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WallpaperPickerSheet(
+    currentWallpaperId: String,
+    hazeState: HazeState,
+    backdrop: Backdrop,
+    onSelect: (ChatWallpaperOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val contentColor = chatGlassContentColor()
+    val blue = imessageBlue()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        dragHandle = null,
+        scrimColor = Color.Black.copy(alpha = 0.35f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = PAGE_GUTTER, vertical = 12.dp)
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Chat Wallpaper",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Done",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = blue,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DEFAULT_CHAT_WALLPAPERS.chunked(5).forEach { row ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        row.forEach { option ->
+                            val selected = option.id == currentWallpaperId
+                            val colors = option.colorsHex.map { Color(it.toInt() or (0xFF shl 24)) }
+                            val bgModifier = if (option.isSolid || colors.size < 2) {
+                                Modifier.background(colors.first())
+                            } else {
+                                Modifier.background(Brush.verticalGradient(colors))
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelect(option) },
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(54.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .then(bgModifier)
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) blue else contentColor.copy(alpha = 0.22f),
+                                            shape = RoundedCornerShape(12.dp),
+                                        ),
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = SfIcons.Check,
+                                            contentDescription = "Selected",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChatHeaderMenuPopover(
+    visible: Boolean,
+    hazeState: HazeState,
+    backdrop: Backdrop,
+    onSearchInChat: () -> Unit,
+    onDetails: () -> Unit,
+    onStarredMessages: () -> Unit,
+    onWallpaper: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(130)) + scaleIn(tween(150), initialScale = 0.92f),
+        exit = fadeOut(tween(100)),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(210.dp)
+                .iosMenuPanel(translucent = true, backdrop = backdrop, hazeState = hazeState)
+                .padding(vertical = 6.dp),
+        ) {
+            IosMenuRow(label = "Search in Chat", icon = SfIcons.Search, onClick = onSearchInChat)
+            IosMenuRow(label = "Starred Messages", icon = SfIcons.Star, onClick = onStarredMessages)
+            IosMenuRow(label = "Wallpaper", icon = SfIcons.Appearance, onClick = onWallpaper)
+            IosMenuRow(label = "Details", icon = SfIcons.Info, onClick = onDetails)
+        }
+    }
 }
