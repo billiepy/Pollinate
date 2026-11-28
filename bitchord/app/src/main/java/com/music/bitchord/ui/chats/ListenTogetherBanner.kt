@@ -62,7 +62,7 @@ fun NowPlayingListeningWithBanner(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(28.dp)
+            .height(22.dp)
             .clip(CircleShape)
             .then(
                 if (reduceDynamicBlur || hazeState == null) {
@@ -77,15 +77,16 @@ fun NowPlayingListeningWithBanner(
                 },
             )
             .border(0.5.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
             .padding(start = 4.dp, end = 4.dp),
     ) {
-        Avatar(seed = peerName, size = 18.dp)
-        Spacer(Modifier.width(6.dp))
+        Avatar(seed = peerName, size = 15.dp)
+        Spacer(Modifier.width(5.dp))
         Icon(
             imageVector = SfIcons.GraphicEq,
             contentDescription = null,
             tint = AccentRed,
-            modifier = Modifier.size(12.dp),
+            modifier = Modifier.size(11.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
@@ -97,7 +98,7 @@ fun NowPlayingListeningWithBanner(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         Text(
             text = "End jam",
             color = Color.White,
@@ -107,7 +108,7 @@ fun NowPlayingListeningWithBanner(
                 .clip(CircleShape)
                 .background(AccentRed)
                 .clickable { SessionJamBridge.endJam() }
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+                .padding(horizontal = 7.dp, vertical = 2.dp),
         )
     }
 }

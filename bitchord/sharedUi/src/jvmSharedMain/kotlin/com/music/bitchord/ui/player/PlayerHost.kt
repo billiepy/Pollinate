@@ -185,13 +185,6 @@ interface PlayerHost {
     @Composable
     fun LyricsShareSheet(hazeState: HazeState, request: LyricsShareRequest, onDismiss: () -> Unit) = Unit
 
-    /** Whether sharing the current song directly to a chat conversation is available. */
-    val shareInChatAvailable: Boolean get() = false
-
-    /** Opens the glass sheet of chat conversations to share [song] as a Song card. */
-    @Composable
-    fun ShareInChatSheet(song: Song, hazeState: HazeState, onDismiss: () -> Unit) = Unit
-
     /** Non-null display name of the active Listen Together peer, if any. */
     val listeningWithPeer: StateFlow<String?> get() = MutableStateFlow(null)
 

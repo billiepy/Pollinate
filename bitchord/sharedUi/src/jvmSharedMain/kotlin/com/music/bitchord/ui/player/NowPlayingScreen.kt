@@ -33,7 +33,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -66,7 +65,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -1287,7 +1285,6 @@ fun NowPlayingScreen(
     // phone's to make, so the request is handed down and the sheet comes back
     // through [PlayerHost.LyricsShareSheet].
     var lyricsShare by remember { mutableStateOf<LyricsShareRequest?>(null) }
-    var showShareInChat by remember { mutableStateOf(false) }
     val listeningWithPeer by PlayerPlatform.host.listeningWithPeer.collectAsStateWithLifecycle()
     // The backdrop the lyrics and queue sit on, kept as it draws, so a shared
     // card carries the player's own background rather than a redrawing of it.
@@ -1305,7 +1302,7 @@ fun NowPlayingScreen(
     val overlayOpen = remember {
         derivedStateOf {
             currentMenuOpen() || showAudioPipeline || showCast || showAudioOutput || showVideoQuality ||
-                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || showShareInChat || currentLyricsOffsetOpen
+                showLyricsProviders || showListenTogetherMembers || lyricsShare != null || currentLyricsOffsetOpen
         }
     }
     val lyricsShareEnabled = lyricsShareAvailable
@@ -1406,8 +1403,6 @@ fun NowPlayingScreen(
     // instead of it: back should take away whichever of them is up and leave the
     // lyrics underneath exactly where the reader left them.
     PlayerBackHandler(enabled = lyricsShare != null) { lyricsShare = null }
-
-    PlayerBackHandler(enabled = showShareInChat) { showShareInChat = false }
 
     // Backing out of a pick drops the pick, not the panel: somebody who changed
     // their mind lands on the same verses they started from rather than having
@@ -1928,36 +1923,6 @@ fun NowPlayingScreen(
                     onOpenMembers = openListenTogetherMembers,
                 )
             }
-            if (PlayerPlatform.host.shareInChatAvailable && !lyricPicker.picking) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(percent = 50),
-                        )
-                        .clickable { showShareInChat = true }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.92f),
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Share in chat",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.92f),
-                    )
-                }
-            }
         }
     }
 
@@ -2023,13 +1988,6 @@ fun NowPlayingScreen(
                 hazeState = playerHaze,
                 request = request,
                 onDismiss = { lyricsShare = null },
-            )
-        }
-        if (showShareInChat) {
-            PlayerPlatform.host.ShareInChatSheet(
-                song = song,
-                hazeState = playerHaze,
-                onDismiss = { showShareInChat = false },
             )
         }
         MixViewOverlay(hazeState = playerHaze)
@@ -3400,8 +3358,6 @@ fun NowPlayingScreen(
                         // or coming back from the lyrics panel, where the strip is
                         // rebuilt from scratch) was pocketed for good. The gaps
                         // ratcheted open a little at a time and the sleeve paid for it.
-                        val listenBannerReserve = if (!listeningWithPeer.isNullOrBlank()) 32.dp else 0.dp
-                        val headerTotalHeight = HEADER_HEIGHT + listenBannerReserve
                         val roomy = maxHeight + controlSpread
                         // The sleeve is square, so it is bounded by whichever of the
                         // two axes runs out first: the player's width on a phone, or —
@@ -3409,19 +3365,19 @@ fun NowPlayingScreen(
                         // over once the credits row and the gap above it have had
                         // theirs. Sizing it off the width alone is what pushed the
                         // credits down across the scrubber on anything but a phone.
-                        val wantArt = minOf(maxWidth, roomy - ART_TITLE_GAP - headerTotalHeight)
+                        val wantArt = minOf(maxWidth, roomy - ART_TITLE_GAP - HEADER_HEIGHT)
                         // Held to what the box has actually got, for the single frame it
                         // takes the gaps below to catch up with a change in their own
                         // height: a sleeve a few dp under for one frame is a better
                         // failure than a credits row overhanging the lyric strip.
-                        val fullArt = minOf(wantArt, maxHeight - ART_TITLE_GAP - headerTotalHeight)
+                        val fullArt = minOf(wantArt, maxHeight - ART_TITLE_GAP - HEADER_HEIGHT)
                             .coerceAtLeast(THUMB_SIZE)
                         // What's left over once the sleeve, the gap and the credits have
                         // had theirs. A few dp on a phone; the better part of a
                         // centimetre on anything taller, and since the group is centred,
                         // half of it used to land between the credits and the lyric strip
                         // as one wide hole in the middle of the controls.
-                        val slack = (roomy - wantArt - ART_TITLE_GAP - headerTotalHeight)
+                        val slack = (roomy - wantArt - ART_TITLE_GAP - HEADER_HEIGHT)
                             .coerceAtLeast(0.dp)
                         // Handed to the two gaps around the transport row instead, which
                         // is where a tall screen should be doing its breathing.
@@ -3490,7 +3446,7 @@ fun NowPlayingScreen(
                         // the pair sits centred while the queue is closed — in whatever
                         // the controls couldn't take, which on all but the tallest
                         // screens is nothing.
-                        val groupTop = (maxHeight - fullArt - ART_TITLE_GAP - headerTotalHeight)
+                        val groupTop = (maxHeight - fullArt - ART_TITLE_GAP - HEADER_HEIGHT)
                             .coerceAtLeast(0.dp) / 2
                         // Functions of the collapse, called at placement and measure
                         // — see [p]. Composition never reads them.
@@ -3509,7 +3465,7 @@ fun NowPlayingScreen(
                                 .takeIf { it > 0.dp }
                                 ?: maxHeight
                             val collapsedTitleTop = (
-                                expandedTopHeight + spotifyCanvasDeckHeight - headerTotalHeight
+                                expandedTopHeight + spotifyCanvasDeckHeight - HEADER_HEIGHT
                             ).coerceAtLeast(0.dp)
                             collapsedTitleTop
                         } else {
@@ -4065,12 +4021,15 @@ fun NowPlayingScreen(
                                 // back and forth on every play and pause.
                                 .onGloballyPositioned { dismissBandTop = it.boundsInRoot().top }
                                 .graphicsLayer {
-                                    // The paused shrink and the swipe nudge only make
-                                    // sense on the full sleeve.
+                                    // The paused shrink belongs to the card alone; in
+                                    // banner mode the footer (stats / BestPartPill) stays
+                                    // anchored below the artwork whether playing or paused.
+                                    val share = bannerShare()
                                     val idle = cardScale()
-                                    scaleX = idle
-                                    scaleY = idle
-                                    translationX = swipeSettle.value * (1f - p())
+                                    val scale = idle + (1f - idle) * share
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = swipeSettle.value * (1f - p()) * (1f - share)
                                 }
                                 // Collapsed, the sleeve is the way back: tapping the
                                 // thumbnail puts the queue or the lyrics away again.
@@ -4377,10 +4336,10 @@ fun NowPlayingScreen(
                                         .offset {
                                             IntOffset(
                                                 x = 0,
-                                                y = (currentTitleTop() + HEADER_HEIGHT + 4.dp).roundToPx(),
+                                                y = (currentTitleTop() + HEADER_HEIGHT + 2.dp).roundToPx(),
                                             )
                                         }
-                                        .height(26.dp)
+                                        .height(22.dp)
                                         .graphicsLayer {
                                             alpha = (1f - p() * 2f).coerceIn(0f, 1f) * dockFade()
                                         },

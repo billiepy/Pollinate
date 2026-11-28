@@ -103,7 +103,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats
         override val showBestPart get() = AppSettings.showBestPart
-        override val showListenTogetherButton = MutableStateFlow(false)
+        override val showListenTogetherButton get() = AppSettings.showListenTogetherButton
         override val smartAnalysis get() = AppSettings.smartAnalysis
         override val automixDetail get() = AppSettings.automixDetail
         override val smartFadeEnabled get() = AppSettings.smartFadeEnabled
@@ -278,19 +278,6 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         request: LyricsShareRequest,
         onDismiss: () -> Unit,
     ) = AndroidLyricsShareSheet(hazeState = hazeState, request = request, onDismiss = onDismiss)
-
-    override val shareInChatAvailable: Boolean get() = true
-
-    @Composable
-    override fun ShareInChatSheet(
-        song: Song,
-        hazeState: HazeState,
-        onDismiss: () -> Unit,
-    ) = com.music.bitchord.ui.chats.ShareInChatSheet(
-        song = song,
-        hazeState = hazeState,
-        onDismiss = onDismiss,
-    )
 
     override val listeningWithPeer: StateFlow<String?> = SessionJamBridge.state
         .map { jam ->
