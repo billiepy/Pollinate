@@ -156,9 +156,7 @@
             android:name="org.thoughtcrime.securesms.conversation.v3.settings.ConversationSettingsActivity"
             android:theme="@style/Theme.Session.DayNight.NoActionBar"
             android:label="@string/sessionSettings" />
-        <activity
-            android:name="org.thoughtcrime.securesms.preferences.prosettings.ProSettingsActivity"
-            android:theme="@style/Theme.Session.DayNight.NoActionBar" />
+        <!-- ProSettingsActivity removed in Pollinate -->
         <activity
             android:name="org.thoughtcrime.securesms.recoverypassword.RecoveryPasswordActivity" />
         <activity
@@ -317,14 +315,7 @@
         <activity android:name="org.thoughtcrime.securesms.migration.DatabaseMigrationStateActivity" />
         <activity android:name="org.thoughtcrime.securesms.preferences.appearance.AppDisguiseSettingsActivity" />
 
-        <activity
-            android:name="org.thoughtcrime.securesms.tokenpage.TokenPageActivity"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Session.DayNight.NoActionBar" >
-            <meta-data
-                android:name="android.support.PARENT_ACTIVITY"
-                android:value="org.thoughtcrime.securesms.preferences.SettingsActivity" />
-        </activity>
+        <!-- TokenPageActivity removed in Pollinate -->
 
         <service
             android:name="org.thoughtcrime.securesms.service.KeyCachingService"

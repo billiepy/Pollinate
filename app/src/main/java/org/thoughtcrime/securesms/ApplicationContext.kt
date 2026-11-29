@@ -386,7 +386,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         refresh(this)
 
         // add our shortcut debug menu if we are not in a release build
-        if (BuildConfig.BUILD_TYPE != "release") {
+        if (BuildConfig.BUILD_TYPE != "release" && BuildConfig.BUILD_TYPE != "prod") {
             // add the config settings shortcut
             val intent = Intent(this, DebugActivity::class.java)
             intent.setAction(Intent.ACTION_VIEW)

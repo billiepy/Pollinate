@@ -6,7 +6,7 @@
 # Nothing is renamed. Stack traces stay readable, and every lookup by name —
 # enum names in preferences, Media3 custom commands, library reflection — keeps
 # working without a rule of its own.
--dontobfuscate
+# -dontobfuscate moved to app/proguard-rules.pro
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,Exceptions,*Annotation*
 
 # ---- Logging ------------------------------------------------------------------

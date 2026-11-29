@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import network.loki.messenger.BuildConfig
 import org.session.libsession.messaging.messages.applyExpiryMode
 import org.session.libsession.messaging.messages.signal.OutgoingTextMessage
 import org.session.libsession.messaging.messages.visible.VisibleMessage
@@ -985,6 +986,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     }
 
     private fun startPeerStatusTicker() {
+        engine.startPingLoop()
         peerTickerJob?.cancel()
         peerTickerJob = scope.launch {
             while (isActive) {
@@ -1024,6 +1026,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     }
 
     private fun flushPendingFileLines() {
+        if (!BuildConfig.DEBUG) return
         scope.launch(fileDispatcher) {
             val file = resolveLogFile(appContext) ?: return@launch
             val toWrite = synchronized(fileLock) {
@@ -1054,6 +1057,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             }
             publishLogsLocked()
         }
+        if (!BuildConfig.DEBUG) return
         scope.launch(fileDispatcher) {
             val file = resolveLogFile(appContext)
             synchronized(fileLock) {

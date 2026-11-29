@@ -173,3 +173,42 @@
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
 -dontwarn sun.nio.ch.DirectBuffer
+
+########## FCM & PUSH REGISTRATION ##########
+-keep class org.thoughtcrime.securesms.notifications.FirebasePushService { *; }
+-keep class org.thoughtcrime.securesms.notifications.PushRegistrationWorker { *; }
+-keep class * extends com.google.firebase.messaging.FirebaseMessagingService { *; }
+-keep class com.google.firebase.** { *; }
+-keepnames class com.google.firebase.**
+-dontwarn com.google.firebase.ktx.Firebase
+
+########## HILT / DAGGER ##########
+-keep class dagger.hilt.** { *; }
+-keep @dagger.hilt.android.AndroidEntryPoint class * { *; }
+-keep @dagger.hilt.android.HiltAndroidApp class * { *; }
+-keepclassmembers class * {
+    @javax.inject.Inject <init>(...);
+    @javax.inject.Inject *;
+}
+
+########## LIBSESSION JNI ##########
+-keep class network.loki.messenger.libsession_util.** { *; }
+-keep class org.session.libsession.** { *; }
+
+########## PROTOBUF ##########
+-keep class com.google.protobuf.** { *; }
+-keep class org.signal.protos.** { *; }
+-keep class org.thoughtcrime.securesms.protos.** { *; }
+
+########## ONNX RUNTIME ##########
+-keep class ai.onnxruntime.** { *; }
+
+########## COMPOSE ##########
+-keep class androidx.compose.** { *; }
+-keepclassmembers class * {
+    @androidx.compose.runtime.Composable *;
+}
+
+########## KOTLINX SERIALIZATION ##########
+-keep class kotlinx.serialization.** { *; }
+-keep @kotlinx.serialization.Serializable class ** { *; }

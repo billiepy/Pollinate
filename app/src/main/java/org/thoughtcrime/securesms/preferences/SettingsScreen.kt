@@ -504,7 +504,7 @@ fun Buttons(
         Spacer(modifier = Modifier.height(LocalDimensions.current.spacing))
 
         // Add the debug menu in non release builds
-        if (BuildConfig.BUILD_TYPE != "release") {
+        if (BuildConfig.BUILD_TYPE != "release" && BuildConfig.BUILD_TYPE != "prod") {
             Cell{
                 ItemButton(
                     annotatedStringResource("Debug Menu"),

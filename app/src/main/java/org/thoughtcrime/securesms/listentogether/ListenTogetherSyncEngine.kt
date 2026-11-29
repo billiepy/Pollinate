@@ -92,7 +92,7 @@ class ListenTogetherSyncEngine(
         const val MAX_SEND_RETRIES = 3
         const val RETRY_DELAY_MS = 1_000L
         const val HEARTBEAT_INTERVAL_MS = 10_000L
-        const val PING_INTERVAL_MS = 5_000L
+        const val PING_INTERVAL_MS = 15_000L
         private const val LONG_PAUSE_THRESHOLD_MS = 30_000L
     }
 

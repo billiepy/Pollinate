@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.VariantDimension
 import com.android.build.api.variant.FilterConfiguration
 import java.io.ByteArrayOutputStream
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -49,7 +50,7 @@ val getGitHash = providers
 
 val firebaseEnabledVariants = listOf("play", "fdroid")
 val nonPlayVariants = listOf("fdroid", "website") + if (huaweiEnabled) listOf("huawei") else emptyList()
-val nonDebugBuildTypes = listOf("release", "releaseWithDebugMenu", "qa", "automaticQa")
+val nonDebugBuildTypes = listOf("release", "releaseWithDebugMenu", "qa", "automaticQa", "prod")
 
 fun VariantDimension.devNetDefaultOn(defaultOn: Boolean) {
     val fqEnumClass = "org.session.libsession.utilities.Environment"
@@ -230,6 +231,19 @@ android {
             setAlternativeAppName("Session AQA")
         }
 
+        create("prod") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+
+            applicationIdSuffix = ".debug"
+            isDebuggable = false
+            // R8 stalled (>39m) on :app:minifyPlayProdWithR8; ship prod with shrinking off.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            setAuthorityPostfix(".debug")
+            signingConfig = signingConfigs.maybeCreate("prod")
+        }
+
         getByName("debug") {
             isDefault = true
             enableUnitTestCoverage = false
@@ -271,6 +285,29 @@ android {
     }
 
     signingConfigs {
+        maybeCreate("prod").apply {
+            val localProps = Properties().apply {
+                val f = rootProject.file("local.properties")
+                if (f.exists()) f.inputStream().use(::load)
+            }
+            val storePath = (project.findProperty("POLLINATE_STORE_FILE") as? String)
+                ?: localProps.getProperty("POLLINATE_STORE_FILE")
+            val alias = (project.findProperty("POLLINATE_KEY_ALIAS") as? String)
+                ?: localProps.getProperty("POLLINATE_KEY_ALIAS")
+            val passFile = (project.findProperty("POLLINATE_PASSWORD_FILE") as? String)
+                ?: localProps.getProperty("POLLINATE_PASSWORD_FILE")
+            if (!storePath.isNullOrBlank() && !passFile.isNullOrBlank()) {
+                val pwFile = file(passFile)
+                if (pwFile.exists()) {
+                    val pw = pwFile.readText().trim()
+                    storeFile = file(storePath)
+                    storePassword = pw
+                    keyAlias = alias ?: "release"
+                    keyPassword = pw
+                }
+            }
+        }
+
         create("play") {
             if (project.hasProperty("SESSION_STORE_FILE")) {
                 storeFile = file(project.property("SESSION_STORE_FILE")!!)

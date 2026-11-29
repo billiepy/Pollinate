@@ -243,6 +243,7 @@ fun SettingsScreen(
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
 ) {
     val context = LocalContext.current
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     val wifiQuality by AppSettings.audioQualityWifi.collectAsStateWithLifecycle()
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
@@ -2008,43 +2009,86 @@ fun SettingsScreen(
             MessageState(stringResource(R.string.settings_search_empty, searchQuery))
         }
 
-        // The version line is the page's colophon, not a setting: it belongs to
-        // the whole list, so it goes when the list is narrowed to a few rows.
+        // About row & version colophon
         if (section == null && searchQuery.isBlank()) {
-        Text(
-            text = buildAnnotatedString {
-                append("${AppBrand.NAME} $version  ")
-                val linkStyles = TextLinkStyles(
-                    style = SpanStyle(
-                        color = MaterialTheme.colorScheme.primary,
-                        textDecoration = TextDecoration.Underline,
-                    ),
+            SettingsGroup {
+                SettingsRow(
+                    icon = SfIcons.Info,
+                    title = "About ${AppBrand.NAME}",
+                    subtitle = "Version $version · Licenses",
+                    onClick = { showAboutDialog = true },
                 )
-                withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx/BitChord", linkStyles)) {
-                    append("GitHub")
-                }
-                append("  ")
-                withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx", linkStyles)) {
-                    append("Developer")
-                }
-                append("  ")
-                withLink(LinkAnnotation.Url("https://discord.gg/pDdKfrdHY6", linkStyles)) {
-                    append("Discord")
-                }
-                append("  ")
-                withLink(LinkAnnotation.Url("https://bitchord.kushagrasingh.in/", linkStyles)) {
-                    append("Website")
-                }
-                append("\n~YouTube Music & Listen Together Backend")
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 8.dp),
-        )
+            }
+            Text(
+                text = "${AppBrand.NAME} $version",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 8.dp),
+            )
         }
+    }
+
+    if (showAboutDialog) {
+        val scrollState = rememberScrollState()
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("${AppBrand.NAME} $version") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(scrollState)) {
+                    Text(
+                        text = "Licensed under the GNU General Public License v3.0 (GPL-3.0-or-later).",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val sourceUrl = AppBrand.SOURCE_URL.trim()
+                    if (sourceUrl.isNotEmpty()) {
+                        val linkStyles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = MaterialTheme.colorScheme.primary,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Source code: ")
+                                withLink(LinkAnnotation.Url(sourceUrl, linkStyles)) {
+                                    append(sourceUrl)
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            text = "Source code: (URL pending)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Original Projects & Dependencies:\n" +
+                            "• Session (Messaging & Transport) — GPL-3.0\n" +
+                            "• BitChord (Music Player, DSP & Automix) — GPL-3.0-or-later\n" +
+                            "• libsession-util-android — GPL-3.0\n" +
+                            "• NewPipeExtractor / InnerTubeX — GPL-3.0-or-later\n" +
+                            "• Jetpack Compose, AndroidX, Media3, Hilt, Ktor, OkHttp, Coil, Oboe — Apache-2.0\n" +
+                            "• ONNX Runtime, libebur128 — MIT\n" +
+                            "• SQLCipher — BSD-style\n" +
+                            "• libusb — LGPL-2.1-or-later",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
     }
 
     // Everything in the Cached songs folder goes with it, so say so first.
