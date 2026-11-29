@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.chats
 
+import com.music.bitchord.AppBrand
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -437,7 +438,7 @@ internal fun NewMessageSheet(
 
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "Enter a BitChord community URL to join.",
+                        text = "Enter a ${AppBrand.NAME} community URL to join.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER + 4.dp),

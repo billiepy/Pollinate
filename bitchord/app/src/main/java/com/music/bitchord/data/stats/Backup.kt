@@ -1,5 +1,6 @@
 package com.music.bitchord.data.stats
 
+import com.music.bitchord.AppBrand
 import android.content.Context
 import android.net.Uri
 import com.music.bitchord.BuildConfig
@@ -126,10 +127,10 @@ object Backup {
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun readFrom(input: InputStream): Summary = withContext(Dispatchers.IO) {
         val file = runCatching { json.decodeFromStream(BackupFile.serializer(), input) }
-            .getOrElse { error("That doesn't look like a BitChord backup") }
+            .getOrElse { error("That doesn't look like a ${AppBrand.NAME} backup") }
         require(file.app == APP_TAG) { "That backup is from another app" }
         require(file.version <= SCHEMA_VERSION) {
-            "That backup was written by a newer version of BitChord"
+            "That backup was written by a newer version of ${AppBrand.NAME}"
         }
 
         ListeningStats.importAll(file.listening)

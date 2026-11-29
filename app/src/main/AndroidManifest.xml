@@ -79,6 +79,7 @@
         android:name="org.thoughtcrime.securesms.ApplicationContext"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="${app_name}"
         android:largeHeap="true"
         android:networkSecurityConfig="${network_security_config}"
@@ -216,6 +217,7 @@
             android:name=".RoutingActivity"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity="org.thoughtcrime.securesms.home.HomeActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

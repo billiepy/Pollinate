@@ -92,9 +92,7 @@ class PathActivity : ScreenLockActionBarActivity() {
         binding.pathDescription.text = txt
 
         binding.pathRowsContainer.disableClipping()
-        binding.learnMoreButton.setOnClickListener {
-            openUrl("https://getsession.org/faq/#onion-routing")
-        }
+        binding.learnMoreButton.visibility = View.GONE
         registerObservers()
 
         binding.pathScroll.doOnLayout {

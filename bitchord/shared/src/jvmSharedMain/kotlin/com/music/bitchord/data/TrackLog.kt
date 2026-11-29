@@ -1,5 +1,6 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.AppBrand
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asContextElement
@@ -229,7 +230,7 @@ object TrackLog {
         count: Int,
         elsewhere: Int,
     ) = buildString {
-        appendLine("BitChord log — ${song.title} — ${song.artist}")
+        appendLine("${AppBrand.NAME} log — ${song.title} — ${song.artist}")
         appendLine("id=${song.videoId} duration=${song.durationText ?: "?"} album=${song.albumName ?: "?"}")
         appendLine("playing: ${stats.describe()}")
         sourcesLine()?.let(::appendLine)

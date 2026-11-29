@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.onboarding
 
+import com.music.bitchord.AppBrand
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -75,7 +76,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.chat.DummyChatStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.sharedui.resources.Res
-import com.music.bitchord.sharedui.resources.ic_logo
+import com.music.bitchord.ui.components.BrandLogo
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
@@ -241,13 +242,12 @@ private fun ColumnScope.WelcomePage(
     onHaveAccount: () -> Unit,
 ) {
     Spacer(Modifier.height(64.dp))
-    Image(
-        painter = painterResource(Res.drawable.ic_logo),
-        contentDescription = null,
-        modifier = Modifier.size(width = 50.dp, height = 34.dp),
+    BrandLogo(
+        tint = Color.White,
+        modifier = Modifier.size(44.dp),
     )
     Spacer(Modifier.height(24.dp))
-    Title("Welcome to\nBitChord")
+    Title("Welcome to\n${AppBrand.NAME}")
     Spacer(Modifier.height(14.dp))
     Text(
         text = "Lossless music and private chats, together.",
@@ -357,10 +357,9 @@ private fun ColumnScope.NamePage(
     ) {
         Column {
             Spacer(Modifier.height(20.dp))
-            Image(
-                painter = painterResource(Res.drawable.ic_logo),
-                contentDescription = null,
-                modifier = Modifier.size(width = 44.dp, height = 28.dp),
+            BrandLogo(
+                tint = Color.White,
+                modifier = Modifier.size(36.dp),
             )
         }
     }
@@ -408,7 +407,7 @@ private fun ColumnScope.NotificationsPage(
     Title("Notifications")
     Spacer(Modifier.height(12.dp))
     Text(
-        text = "Choose how BitChord checks for new messages.",
+        text = "Choose how ${AppBrand.NAME} checks for new messages.",
         style = MaterialTheme.typography.bodyLarge,
         fontSize = 16.sp,
         lineHeight = 22.sp,
@@ -654,9 +653,8 @@ fun BitChordGlassMeshBackground(
 
 @Composable
 fun BitChordLogoMark(modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(Res.drawable.ic_logo),
-        contentDescription = null,
+    BrandLogo(
+        tint = Color.White,
         modifier = modifier,
     )
 }

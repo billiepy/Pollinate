@@ -31,6 +31,8 @@ class TokenPageNotificationManager @Inject constructor(
     // and over (and we do so with a 10 second delay), however if it's not then we can only schedule
     // the notification once - which is what we want for production.
     fun scheduleTokenPageNotification(constructDebugNotification: Boolean) {
+        // Token promo notifications disabled in Pollinate.
+        return
         // Bail early if we are this isn't a debug notification and we've already shown the notification
         if (prefs.hasSeenTokenPageNotification() && !constructDebugNotification) return
 

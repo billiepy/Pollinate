@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.AppBrand
 import android.content.Intent
 import android.text.format.DateFormat
 import android.widget.Toast
@@ -94,7 +95,7 @@ fun ListenTogetherScreen(
     val shareCode: () -> Unit = {
         val codeToShare = jamState.inviteCode ?: jamState.jamId
         if (!codeToShare.isNullOrBlank()) {
-            val message = "Join my BitChord Listen Together jam on Session:\n$codeToShare"
+            val message = "Join my ${AppBrand.NAME} Listen Together jam:\n$codeToShare"
             context.startActivity(
                 Intent.createChooser(
                     Intent(Intent.ACTION_SEND).apply {

@@ -27,8 +27,8 @@ configurations.configureEach {
     exclude(group = "com.google.protobuf", module = "protobuf-javalite")
 }
 
-val canonicalVersionCode = 457
-val canonicalVersionName = "1.33.9"
+val canonicalVersionCode = (project.findProperty("pollinate.versionCode") as String?)?.toInt() ?: 1
+val canonicalVersionName = "0.1.0"
 
 val postFixSize = 10
 val abiPostFix = mapOf(
@@ -193,7 +193,7 @@ android {
             )
             devNetDefaultOn(false)
             allowQaLaunchConfig(false)
-            enableClientVersionCheck(true)
+            enableClientVersionCheck(false)
             enablePermissiveNetworkSecurityConfig(false)
             setAlternativeAppName(null)
             setAuthorityPostfix("")

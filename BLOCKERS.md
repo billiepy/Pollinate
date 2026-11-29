@@ -28,3 +28,12 @@ This file records behaviors from BitChord's central WebSocket/HTTP Listen Togeth
 2. **Fine-Grained Per-Byte Attachment Download Percentage**
    - Session's `AttachmentDownloadJob` + `AttachmentDatabase` track discrete `AttachmentState` (`DONE`, `DOWNLOADING`, `PENDING`, `FAILED`, `EXPIRED`) rather than streaming per-byte progress callbacks into the database.
    - **UI behavior**: Attachments in `PENDING`/`DOWNLOADING` display a spinning progress badge (`"Downloading…"` / `"Sending…"`), and `FAILED` attachments expose a tap-to-retry action wired to `AttachmentDownloadHandler.retryFailedAttachments`.
+
+---
+
+# Release Action Required: Automix Models
+
+- `AutomixModels.kt` derives its download base URL from `AppBrand.UPDATE_REPO` (falling back to BitChord's release URL while `UPDATE_REPO` is empty).
+- Before setting `UPDATE_REPO` to your own `owner/repo`, you must upload the two Automix model files (downloaded into `~/snap/lxd/41283/automix-models/`) to your own GitHub release as `model_<file>`:
+  - `model_beat_this_final0_q8.onnx`
+  - `model_vocals_umxhq_int8.onnx`

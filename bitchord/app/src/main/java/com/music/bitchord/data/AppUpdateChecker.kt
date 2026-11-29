@@ -2,11 +2,15 @@ package com.music.bitchord.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.music.bitchord.AppBrand
 import com.music.bitchord.BuildConfig
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,8 +46,9 @@ object AppUpdateChecker {
 
     private const val CACHE_SUBDIR = "updates"
 
-    private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest"
+    private val latestReleaseUrl: String?
+        get() = AppBrand.UPDATE_REPO.trim().takeIf { it.isNotEmpty() }
+            ?.let { "https://api.github.com/repos/$it/releases/latest" }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -66,8 +71,9 @@ object AppUpdateChecker {
     private var downloadCancelled = false
 
     suspend fun check() = withContext(Dispatchers.IO) {
+        val releaseUrl = latestReleaseUrl ?: return@withContext
         runCatching {
-            val request = Request.Builder().url(LATEST_RELEASE_URL).build()
+            val request = Request.Builder().url(releaseUrl).build()
             val body = Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
             } ?: return@runCatching
@@ -142,7 +148,7 @@ object AppUpdateChecker {
             val dir = File(context.cacheDir, CACHE_SUBDIR).apply { mkdirs() }
             // Drop anything left over from an earlier attempt.
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "bitchord-${info.version}.apk")
+            val target = File(dir, "${BuildConfig.UPDATE_APK_PREFIX}${info.version}.apk")
 
             val request = Request.Builder().url(url).build()
             Http.client.newCall(request).execute().use { response ->
@@ -170,6 +176,11 @@ object AppUpdateChecker {
                         }
                     }
                 }
+            }
+            if (!verifyDownloadedApk(context, target)) {
+                target.delete()
+                _download.value = DownloadState.Failed("Update APK failed package or signature verification")
+                return@withContext
             }
             _download.value = DownloadState.Ready(target)
         }.onFailure { error ->
@@ -201,6 +212,11 @@ object AppUpdateChecker {
      * launched anyway and shows its own "not allowed" prompt with a way in.
      */
     fun installApk(context: Context, file: File) {
+        if (!verifyDownloadedApk(context, file)) {
+            file.delete()
+            _download.value = DownloadState.Failed("Update APK failed package or signature verification")
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -224,6 +240,39 @@ object AppUpdateChecker {
                         Intent.FLAG_ACTIVITY_NEW_TASK,
                 ),
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyDownloadedApk(context: Context, file: File): Boolean = runCatching {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
+        if (archiveInfo.packageName != context.packageName) return false
+
+        val installedInfo = pm.getPackageInfo(context.packageName, flags)
+        val archiveCerts = signingCertDigests(archiveInfo)
+        val installedCerts = signingCertDigests(installedInfo)
+        archiveCerts.isNotEmpty() && archiveCerts == installedCerts
+    }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun signingCertDigests(info: PackageInfo): Set<List<Byte>> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            info.signatures
+        } ?: return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig -> digest.digest(sig.toByteArray()).toList() }.toSet()
     }
 
     /** A version split into its numeric dotted parts and whether it carries a "-suffix" (e.g. "-beta2"). */

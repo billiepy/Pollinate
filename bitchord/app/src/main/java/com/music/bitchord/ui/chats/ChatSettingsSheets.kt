@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.chats
 
+import com.music.bitchord.AppBrand
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -100,7 +101,7 @@ fun ProfileSettingsCard(
     val displayName = displayNameOverride?.takeIf { it.isNotBlank() }
         ?: account?.name?.takeIf { it.isNotBlank() }
         ?: savedDisplayName.takeIf { it.isNotBlank() }
-        ?: "BitChord Listener"
+        ?: "${AppBrand.NAME} Listener"
     val blue = imessageBlue()
     val photoModel = avatarModel ?: account?.thumbnailUrl
 
@@ -845,7 +846,7 @@ fun ChatSettingsSubSheet(
                         RowDivider()
                         SettingsRow(icon = SfIcons.Shield, title = "Exit Node", value = "Helsinki")
                         RowDivider()
-                        SettingsRow(icon = SfIcons.Dns, title = "Swarm", value = "BitChord Relay")
+                        SettingsRow(icon = SfIcons.Dns, title = "Swarm", value = "${AppBrand.NAME} Relay")
                     }
                 }
 

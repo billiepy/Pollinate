@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.AppBrand
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -1383,7 +1384,7 @@ fun ChatScreen(
                                 thumbUrl = playbackSnapshot.thumbUrl,
                             )
                         } else {
-                            statusNotice = "Play a song in BitChord to share it"
+                            statusNotice = "Play a song in ${AppBrand.NAME} to share it"
                         }
                         showAttachMenu = false
                     },

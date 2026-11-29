@@ -1311,7 +1311,7 @@ class ConversationActivityV2 : ScreenLockActionBarActivity(), InputBarDelegate,
                             }
 
                         binding.conversationHeader.outdatedGroupBanner.setOnClickListener {
-                            handleLink("https://getsession.org/groups")
+                            // Groups help link removed.
                         }
                     }
                 }

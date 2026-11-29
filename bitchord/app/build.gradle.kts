@@ -45,8 +45,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("proguard-rules.pro")
 
-        buildConfigField("int", "VERSION_CODE", "42")
-        buildConfigField("String", "VERSION_NAME", "\"1.10\"")
+        val pollinateVersionCode = (project.findProperty("pollinate.versionCode") as String?)?.toInt() ?: 1
+        buildConfigField("int", "VERSION_CODE", "$pollinateVersionCode")
+        buildConfigField("String", "VERSION_NAME", "\"0.1.0\"")
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
@@ -59,7 +60,7 @@ android {
             "ADDON_AUTH_URL",
             "\"${addonAuthServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        buildConfigField("String", "UPDATE_APK_PREFIX", "\"Pollinate-\"")
     }
 
     sourceSets {

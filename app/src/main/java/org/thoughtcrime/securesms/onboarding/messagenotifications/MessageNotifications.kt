@@ -17,6 +17,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import network.loki.messenger.R
+import org.session.libsession.utilities.NonTranslatableStringConstants.APP_NAME
 import org.thoughtcrime.securesms.onboarding.OnboardingBackPressAlertDialog
 import org.thoughtcrime.securesms.onboarding.messagenotifications.MessageNotificationsViewModel.UiState
 import org.thoughtcrime.securesms.onboarding.ui.GlassNotificationOptionCard
@@ -84,7 +85,7 @@ internal fun MessageNotificationsScreen(
                     GlassNotificationOptionCard(
                         title = "Instant",
                         badge = stringResource(R.string.recommended),
-                        description = "Session Fast Mode via FCM. Stays responsive with minimal battery impact.",
+                        description = "$APP_NAME Fast Mode via FCM. Stays responsive with minimal battery impact.",
                         selected = state.fastModeSelected,
                         onClick = { selectFastMode(true) },
                         modifier = Modifier.qaTag(R.string.AccessibilityId_notificationsFastMode),
@@ -94,7 +95,7 @@ internal fun MessageNotificationsScreen(
 
                 GlassNotificationOptionCard(
                     title = "Standard",
-                    description = "Session Slow Mode. Checks for new messages periodically without Google Play Services.",
+                    description = "$APP_NAME Slow Mode. Checks for new messages periodically without Google Play Services.",
                     selected = state.slowModeSelected,
                     onClick = { selectFastMode(false) },
                     modifier = Modifier.qaTag(R.string.AccessibilityId_notificationsSlowMode),

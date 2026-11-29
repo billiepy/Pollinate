@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.screens
 
+import com.music.bitchord.AppBrand
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.wear.WatchInstaller
 import android.content.Context
@@ -710,7 +711,7 @@ fun SettingsScreen(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
+                    subtitle = "Music/${AppBrand.NAME}".takeIf { exportDownloads },
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
@@ -2012,7 +2013,7 @@ fun SettingsScreen(
         if (section == null && searchQuery.isBlank()) {
         Text(
             text = buildAnnotatedString {
-                append("bitchord $version  ")
+                append("${AppBrand.NAME} $version  ")
                 val linkStyles = TextLinkStyles(
                     style = SpanStyle(
                         color = MaterialTheme.colorScheme.primary,
@@ -2292,7 +2293,7 @@ fun SettingsScreen(
             displayName = chatSettings.displayName?.takeIf { it.isNotBlank() }
                 ?: account?.name?.takeIf { it.isNotBlank() }
                 ?: savedName.takeIf { it.isNotBlank() }
-                ?: "BitChord Listener",
+                ?: "${AppBrand.NAME} Listener",
             accountId = chatSettings.myAccountId,
             onDismiss = { showQrDialog = false },
         )

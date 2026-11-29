@@ -322,22 +322,6 @@ fun Settings(
             // Footer
             Spacer(modifier = Modifier.height(LocalDimensions.current.spacing))
 
-            Image(
-                modifier = Modifier.qaTag(R.string.sessionNetworkLearnAboutStaking)
-                    .height(24.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null // the ripple doesn't look nice as a square with the plus icon on top too
-                    ) {
-                        sendCommand(ShowUrlDialog("https://token.getsession.org"))
-                    },
-                painter = painterResource(id = R.drawable.ses_logo),
-                colorFilter = ColorFilter.tint(LocalColors.current.textSecondary),
-                contentDescription = stringResource(R.string.sessionNetworkLearnAboutStaking),
-            )
-
-            Spacer(modifier = Modifier.height(LocalDimensions.current.smallSpacing))
-
             Text(
                 text = annotatedStringResource(uiState.version),
                 style = LocalType.current.small.copy(color = LocalColors.current.textSecondary),
@@ -404,54 +388,7 @@ fun Settings(
             )
         }
 
-        // Animated avatar CTA
-        when(uiState.avatarCTAState){
-            is SettingsViewModel.AvatarCTAState.Pro -> {
-                SessionProCTA (
-                    title = stringResource(R.string.proActivated),
-                    badgeAtStart = true,
-                    textContent = {
-                        ProBadgeText(
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                            text = stringResource(R.string.proAlreadyPurchased),
-                            textStyle = LocalType.current.base.copy(color = LocalColors.current.textSecondary)
-                        )
-
-                        Spacer(Modifier.height(2.dp))
-
-                        // main message
-                        Text(
-                            modifier = Modifier
-                                .qaTag(R.string.qa_cta_body)
-                                .align(Alignment.CenterHorizontally),
-                            text = stringResource(R.string.proAnimatedDisplayPicture),
-                            textAlign = TextAlign.Center,
-                            style = LocalType.current.base.copy(
-                                color = LocalColors.current.textSecondary
-                            )
-                        )
-                    },
-                    content = {
-                        CTAAnimatedImages(
-                            heroImageBg = R.drawable.cta_hero_animated_bg,
-                            heroImageAnimatedFg = R.drawable.cta_hero_animated_fg,
-                        )
-                    },
-                    positiveButtonText = null,
-                    negativeButtonText = stringResource(R.string.close),
-                    onCancel = { sendCommand(HideAnimatedProCTA) }
-                )
-            }
-
-            is SettingsViewModel.AvatarCTAState.NonPro -> {
-                AnimatedProfilePicProCTA(
-                    expired = uiState.avatarCTAState.expired,
-                    onDismissRequest = { sendCommand(HideAnimatedProCTA) },
-                )
-            }
-
-            else -> {}
-        }
+        // Animated avatar CTA disabled in Pollinate.
 
         // donate confirmation
         if(uiState.showUrlDialog != null){
@@ -580,7 +517,7 @@ fun Buttons(
 
         Cell {
             Column {
-                if(postPro){
+                if (false && postPro){
                     ItemButton(
                         text = annotatedStringResource(
                             when (proDataState.type) {
@@ -636,17 +573,6 @@ fun Buttons(
 
         Cell {
             Column {
-                // Donate
-                ItemButton(
-                    text = annotatedStringResource(R.string.donate),
-                    iconRes = R.drawable.ic_heart,
-                    iconTint = LocalColors.current.accent,
-                    modifier = Modifier.qaTag(R.string.qa_settings_item_donate),
-                ) {
-                    sendCommand(OnDonateClicked)
-                }
-                Divider()
-
                 Crossfade(when (pathStatus){
                         PathStatus.BUILDING -> LocalColors.current.warning
                         PathStatus.ERROR -> LocalColors.current.danger
@@ -664,14 +590,6 @@ fun Buttons(
                         },
                     ) { activity?.push<PathActivity>() }
                 }
-                Divider()
-
-                // Add the token page option.
-                ItemButton(
-                    modifier = Modifier.qaTag(R.string.qa_settings_item_session_network),
-                    text = annotatedStringResource(NETWORK_NAME),
-                    iconRes = R.drawable.ic_sent_custom
-                ) { activity?.push<TokenPageActivity>() }
             }
         }
 

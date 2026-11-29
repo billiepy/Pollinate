@@ -35,6 +35,8 @@ class VersionDataFetcher @Inject constructor(
 ) : AuthAwareComponent {
 
     override suspend fun doWhileLoggedIn(loggedInState: LoggedInState) {
+        // Session's own version check disabled; Pollinate uses AppUpdateChecker.
+        return
         WorkManager.getInstance(application)
             .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequest.Builder(Worker::class, 4.hours.toJavaDuration())

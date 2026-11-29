@@ -12,7 +12,7 @@ import org.thoughtcrime.securesms.ApplicationContext
 
 fun Context.sendInvitationToUseSession() {
 
-    val DOWNLOAD_URL = "https://getsession.org/download"
+    val DOWNLOAD_URL = ""
 
     val accountId = (applicationContext as ApplicationContext).loginStateRepository.get().requireLocalNumber()
 

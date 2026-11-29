@@ -50,7 +50,7 @@ class NewMessageViewModel @AssistedInject constructor(
         fun create(allowCommunityUrl: Boolean): NewMessageViewModel
     }
 
-    private val HELP_URL : String = "https://getsession.org/account-ids"
+    private val HELP_URL : String = ""
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()

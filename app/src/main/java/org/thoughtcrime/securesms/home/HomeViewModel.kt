@@ -299,9 +299,7 @@ class HomeViewModel @Inject constructor(
                 }
 
                 // check if we should display the donation CTA - unless we have a pro CTA already
-                if(!showExpiring && !showExpired && donationManager.shouldShowDonationCTA()){
-                    showDonationCTA()
-                }
+                // Pro and Donation CTAs disabled in Pollinate.
             }
         }
 
@@ -310,7 +308,7 @@ class HomeViewModel @Inject constructor(
             recipientRepository.observeSelf().collect {
                 _uiState.update { state ->
                     state.copy(
-                        showCurrentUserProBadge = it.isPro
+                        showCurrentUserProBadge = false
                     )
                 }
             }
@@ -539,8 +537,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun showDonationCTA(){
-        _dialogsState.update { it.copy(donationCTA = true) }
-        donationManager.onDonationCTAViewed()
+        // Donation CTA disabled in Pollinate.
     }
 
     fun showUrlDialog(url: String) {

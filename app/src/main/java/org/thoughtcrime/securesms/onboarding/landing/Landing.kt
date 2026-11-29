@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.AppBrand
 import com.music.bitchord.ui.onboarding.BitChordLogoMark
 import network.loki.messenger.R
 import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingPillButton
@@ -54,8 +55,8 @@ internal fun LandingScreen(
     var isUrlDialogVisible by remember { mutableStateOf(false) }
     if (isUrlDialogVisible) {
         TCPolicyDialog(
-            tcsUrl = "https://getsession.org/terms-of-service",
-            privacyUrl = "https://getsession.org/privacy-policy",
+            tcsUrl = "",
+            privacyUrl = "",
             onDismissRequest = { isUrlDialogVisible = false },
         )
     }
@@ -63,10 +64,10 @@ internal fun LandingScreen(
     GlassOnboardingScaffold(pageKey = "landing") {
         Spacer(Modifier.height(64.dp))
         BitChordLogoMark(
-            modifier = Modifier.size(width = 50.dp, height = 34.dp),
+            modifier = Modifier.size(44.dp),
         )
         Spacer(Modifier.height(24.dp))
-        GlassOnboardingTitle("Welcome to\nBitChord")
+        GlassOnboardingTitle("Welcome to\n${AppBrand.NAME}")
         Spacer(Modifier.height(14.dp))
         GlassOnboardingSubtitle("Lossless music and private chats, together.")
 

@@ -17,6 +17,7 @@
 package org.thoughtcrime.securesms
 
 import android.app.KeyguardManager
+import org.session.libsession.utilities.NonTranslatableStringConstants.APP_NAME
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -189,7 +190,7 @@ class ScreenLockActivity : BaseActionBarActivity() {
         })
 
         promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Session") // TODO: Need a string for this, like `lockAppUnlock` -> "Unlock {app_name}" or similar - have informed Rebecca
+            .setTitle("Unlock $APP_NAME") // TODO: Need a string for this, like `lockAppUnlock` -> "Unlock {app_name}" or similar - have informed Rebecca
             .setNegativeButtonText(this.applicationContext.getString(R.string.cancel))
             // If we needed it, we could also add things like `setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)` here
             .build()
@@ -240,7 +241,7 @@ class ScreenLockActivity : BaseActionBarActivity() {
             // No biometric key available (no biometrics enrolled or key cannot be created)
             // Fallback to device credentials (PIN, pattern, or password)
             // TODO: Need a string for this, like `lockAppUnlock` -> "Unlock {app_name}" or similar - have informed Rebecca
-            val intent = keyguardManager.createConfirmDeviceCredentialIntent("Unlock Session", "")
+            val intent = keyguardManager.createConfirmDeviceCredentialIntent("Unlock $APP_NAME", "")
             startActivityForResult(intent, 1)
         }
     }

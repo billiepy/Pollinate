@@ -10,7 +10,7 @@
     <string name="accountIdErrorInvalid">このアカウントIDは無効です。確認して再試行してください。</string>
     <string name="accountIdOrOnsEnter">アカウント ID または ONS</string>
     <string name="accountIdOrOnsInvite">アカウントIDまたはONSを招待</string>
-    <string name="accountIdShare">こんにちは、Sessionを使って完全にプライバシーとセキュリティを守りながらチャットしています。一緒に使ってみませんか？私のアカウントIDは\n\n{account_id}\n\nです。こちらからダウンロードしてください: https://getsession.org/download</string>
+    <string name="accountIdShare">こんにちは、Sessionを使って完全にプライバシーとセキュリティを守りながらチャットしています。一緒に使ってみませんか？私のアカウントIDは\n\n{account_id}\n\nです。こちらからダウンロードしてください: </string>
     <string name="accountIdYours">アカウント ID</string>
     <string name="accountIdYoursDescription">これはあなたのアカウントIDです。他のユーザーはこれをスキャンしてあなたと会話を始めることができます。</string>
     <string name="actualSize">実サイズ</string>
@@ -61,11 +61,11 @@
     <string name="anonymous">匿名</string>
     <string name="appIcon">アプリアイコン</string>
     <string name="appIconAndNameChange">アプリのアイコンと名前を変更</string>
-    <string name="appIconAndNameChangeConfirmation">アプリのアイコンと名前を変更するには Session を終了する必要があります。通知では引き続きデフォルトの Session のアイコンと名前が使用されます。</string>
+    <string name="appIconAndNameChangeConfirmation">アプリのアイコンと名前を変更するには Pollinate を終了する必要があります。通知では引き続きデフォルトの Pollinate のアイコンと名前が使用されます。</string>
     <string name="appIconAndNameDescription">代替のアプリアイコンと名前は、ホーム画面およびアプリドロワーに表示されます。</string>
     <string name="appIconAndNameSelectionDescription">選択したアプリアイコンと名前は、ホーム画面とアプリドロワーに表示されます。</string>
     <string name="appIconAndNameSelectionTitle">アイコンと名前</string>
-    <string name="appIconDescription">代替のアプリアイコンはホーム画面およびアプリライブラリに表示されます。アプリ名は「Session」として表示されます。</string>
+    <string name="appIconDescription">代替のアプリアイコンはホーム画面およびアプリライブラリに表示されます。アプリ名は「Pollinate」として表示されます。</string>
     <string name="appIconEnableIcon">代替アプリアイコンを使用</string>
     <string name="appIconEnableIconAndName">代替のアプリアイコンと名前を使用</string>
     <string name="appIconSelect">代替アプリアイコンを選択</string>
@@ -194,7 +194,7 @@
     <string name="callsPermissionsRequiredDescription1">「音声とビデオ通話」はプライバシー設定で有効にできます。</string>
     <string name="callsReconnecting">再接続しています...</string>
     <string name="callsRinging">呼び出し中...</string>
-    <string name="callsSessionCall">Session 電話</string>
+    <string name="callsSessionCall">Pollinate 電話</string>
     <string name="callsSettings">通話 (ベータ版)</string>
     <string name="callsVoiceAndVideo">音声とビデオ通話</string>
     <string name="callsVoiceAndVideoBeta">音声通話とビデオ通話 (ベータ版)</string>
@@ -202,7 +202,7 @@
     <string name="callsVoiceAndVideoToggleDescription">他のユーザーとの音声通話やビデオ通話を有効にします</string>
     <string name="callsYouCalled">{name} に発信</string>
     <string name="callsYouMissedCallPermissions"><b>{name}</b>さんからの通話を逃しました。プライバシー設定で<b>音声通話とビデオ通話</b>を有効にしていません。</string>
-    <string name="cameraAccessDeniedMessage">Session ではビデオ通話を有効にするためにカメラへのアクセスが必要ですが、この許可が拒否されています。通話中にカメラのアクセス許可を変更することはできません。\n\n今すぐ通話を終了してカメラアクセスを有効にしますか？それとも、通話後にリマインドを受けますか？</string>
+    <string name="cameraAccessDeniedMessage">Pollinate ではビデオ通話を有効にするためにカメラへのアクセスが必要ですが、この許可が拒否されています。通話中にカメラのアクセス許可を変更することはできません。\n\n今すぐ通話を終了してカメラアクセスを有効にしますか？それとも、通話後にリマインドを受けますか？</string>
     <string name="cameraAccessInstructions">カメラへのアクセスを許可するには、設定を開いてカメラの権限をオンにしてください。</string>
     <string name="cameraAccessReminderMessage">最後の通話中にビデオを使用しようとしましたが、以前にカメラへのアクセスを拒否されたため使用できませんでした。カメラへのアクセスを許可するには、設定を開いてカメラの権限をオンにしてください。</string>
     <string name="cameraAccessRequired">カメラアクセスが必要です</string>
@@ -216,7 +216,7 @@
     <string name="cancelAccess">Pro をキャンセル</string>
     <string name="change">変更</string>
     <string name="changePasswordFail">パスワードの変更に失敗しました</string>
-    <string name="changePasswordModalDescription">Session のパスワードを変更します。ローカルに保存されたデータは、新しいパスワードで再暗号化されます。</string>
+    <string name="changePasswordModalDescription">Pollinate のパスワードを変更します。ローカルに保存されたデータは、新しいパスワードで再暗号化されます。</string>
     <string name="changeSetting">設定を変更する</string>
     <string name="checkingProStatus">Pro ステータスを確認中</string>
     <string name="checkingProStatusContinue">Pro のステータスを確認しています。この確認が完了すると続行できます。</string>
@@ -336,10 +336,10 @@
     <string name="cut">切り取り</string>
     <string name="darkMode">ダークモード</string>
     <string name="databaseErrorClearDataWarning">このデバイス上のすべてのメッセージ、添付ファイル、アカウントデータを削除し、新しいアカウントを作成してもよろしいですか？</string>
-    <string name="databaseErrorGeneric">データベースエラーが発生しました。\n\nトラブルシューティングのために、アプリのログをエクスポートして共有してください。この操作が失敗した場合は、Session を再インストールし、アカウントを復元してください。</string>
+    <string name="databaseErrorGeneric">データベースエラーが発生しました。\n\nトラブルシューティングのために、アプリのログをエクスポートして共有してください。この操作が失敗した場合は、Pollinate を再インストールし、アカウントを復元してください。</string>
     <string name="databaseErrorRestoreDataWarning">このデバイス上のすべてのメッセージ、添付ファイル、アカウントデータを削除し、ネットワークからアカウントを復元してもよろしいですか？</string>
     <string name="databaseErrorTimeout">Sessionが起動するのに時間がかかっていることを確認しました。\n\n引き続きお待ちいただくか、トラブルシューティングのためにデバイスログをエクスポートして共有するか、Sessionを再起動してみてください。</string>
-    <string name="databaseErrorUpdate">お使いのアプリデータベースはこのバージョンの Session と互換性がありません。アプリを再インストールしてアカウントを復元し、新しいデータベースを生成して Session を使用し続けてください。\n\n警告: これにより、2週間以上前のすべてのメッセージと添付ファイルが失われます。</string>
+    <string name="databaseErrorUpdate">お使いのアプリデータベースはこのバージョンの Pollinate と互換性がありません。アプリを再インストールしてアカウントを復元し、新しいデータベースを生成して Pollinate を使用し続けてください。\n\n警告: これにより、2週間以上前のすべてのメッセージと添付ファイルが失われます。</string>
     <string name="databaseOptimizing">データベースを更新中</string>
     <string name="debugLog">デバッグログ</string>
     <string name="decline">拒否</string>
@@ -486,15 +486,15 @@
     <string name="enjoyingSessionButtonPositive">すばらしいです {emoji}</string>
     <string name="enjoyingSessionDescription">Sessionをご利用いただいてしばらく経ちましたね。調子はいかがですか？ご意見をお聞かせいただけると嬉しいです。</string>
     <string name="enter">入力</string>
-    <string name="enterPasswordDescription">Session に設定したパスワードを入力してください</string>
-    <string name="enterPasswordTooltip">起動時に Session のロックを解除する際に使用するパスワードを入力してください（リカバリーパスワードではありません）</string>
+    <string name="enterPasswordDescription">Pollinate に設定したパスワードを入力してください</string>
+    <string name="enterPasswordTooltip">起動時に Pollinate のロックを解除する際に使用するパスワードを入力してください（リカバリーパスワードではありません）</string>
     <string name="errorCheckingProStatus">Pro ステータスの確認中にエラーが発生しました</string>
     <string name="errorConnection">インターネット接続を確認して、もう一度やり直してください</string>
     <string name="errorCopyAndQuit">エラーの文章をコピーして終了</string>
     <string name="errorDatabase">データベースエラー</string>
     <string name="errorGeneric">問題が発生しました。後でもう一度お試しください。</string>
     <string name="errorLoadingProAccess">Pro アクセスの読み込み中にエラーが発生しました</string>
-    <string name="errorNoLookupOns">Session はこのONSを検索できませんでした。ネットワーク接続を確認して、もう一度お試しください。</string>
+    <string name="errorNoLookupOns">Pollinate はこのONSを検索できませんでした。ネットワーク接続を確認して、もう一度お試しください。</string>
     <string name="errorUnknown">未知のエラー</string>
     <string name="errorUnregisteredOns">このONSは登録されていません。正しいか確認して、もう一度お試しください。</string>
     <string name="failedResendInvite"><b>{group_name}</b> 内の <b>{name}</b> への招待の再送信に失敗しました</string>
@@ -506,11 +506,11 @@
     <string name="failedToDownload">ダウンロードに失敗しました</string>
     <string name="failures">失敗</string>
     <string name="feedback">フィードバック</string>
-    <string name="feedbackDescription">簡単なアンケートにお答えいただくことで、Session に関するご意見をお聞かせください。</string>
+    <string name="feedbackDescription">簡単なアンケートにお答えいただくことで、Pollinate に関するご意見をお聞かせください。</string>
     <string name="file">ファイル</string>
     <string name="files">ファイル</string>
     <string name="finalAppeal"><font color="0">最後のお願い:</font>\nSession は90日後に終了します</string>
-    <string name="finalAppealDescription">皆さまからのご寄付は助けになりましたが、Session Technology Foundation (STF) が受け取った資金は、重要な運営を7月8日まで維持するのに十分な額しかありません。\n\n開発は停止しており、追加の資金がなければSTFは閉鎖され、その結果、Session はアプリストアから削除され、不可欠なサービスは停止します。\n\nどうかSessionの未来を守るためにご支援ください。</string>
+    <string name="finalAppealDescription">皆さまからのご寄付は助けになりましたが、Session Technology Foundation (STF) が受け取った資金は、重要な運営を7月8日まで維持するのに十分な額しかありません。\n\n開発は停止しており、追加の資金がなければSTFは閉鎖され、その結果、Pollinate はアプリストアから削除され、不可欠なサービスは停止します。\n\nどうかSessionの未来を守るためにご支援ください。</string>
     <string name="followSystemSettings">システム設定に合わせる</string>
     <string name="forever">常に</string>
     <string name="from">差出人:</string>
@@ -519,7 +519,7 @@
     <string name="giphyWarning">Giphy</string>
     <string name="giphyWarningDescription">SessionはGiphyに接続して検索結果を提供します。GIFを送信するときに完全なメタデータ保護はありません。</string>
     <string name="giveFeedback">フィードバックを送りますか？</string>
-    <string name="giveFeedbackDescription">Session のご利用が理想的でなかったとのことで残念です。お時間があれば、簡単なアンケートでご意見をお聞かせください。</string>
+    <string name="giveFeedbackDescription">Pollinate のご利用が理想的でなかったとのことで残念です。お時間があれば、簡単なアンケートでご意見をお聞かせください。</string>
     <string name="groupAddMemberMaximum">グループの最大メンバー数は100人です</string>
     <string name="groupCreate">グループを作成</string>
     <string name="groupCreateErrorNoMembers">他のグループメンバーも選択してください</string>
@@ -618,11 +618,11 @@
     <string name="helpReportABug">バグを報告</string>
     <string name="helpReportABugDescription">詳細を共有して問題解決にご協力ください。ログをエクスポートして、Sessionのヘルプデスクからファイルをアップロードしてください</string>
     <string name="helpReportABugExportLogs">ログのエクスポート</string>
-    <string name="helpReportABugExportLogsDescription">ログをエクスポートし、Session のヘルプデスクにてファイルをアップロードします。</string>
+    <string name="helpReportABugExportLogsDescription">ログをエクスポートし、Pollinate のヘルプデスクにてファイルをアップロードします。</string>
     <string name="helpReportABugExportLogsSaveToDesktop">デスクトップに保存</string>
     <string name="helpReportABugExportLogsSaveToDesktopDescription">このファイルを保存し、Sessionの開発者と共有してください。</string>
     <string name="helpSupport">サポート</string>
-    <string name="helpTranslateSessionDescription">Session を 80 以上の言語に翻訳するお手伝いをしてください！</string>
+    <string name="helpTranslateSessionDescription">Pollinate を 80 以上の言語に翻訳するお手伝いをしてください！</string>
     <string name="helpWedLoveYourFeedback">ご意見をお聞かせください。</string>
     <string name="hide">非表示</string>
     <string name="hideMenuBarDescription">システムメニューバーの表示を切り替えます。</string>
@@ -651,9 +651,9 @@
     <string name="inviteNewMemberGroupNoLink">友達のアカウントID、ONSを入力するか、QRコードをスキャンして新しいメンバーをグループに招待してください</string>
     <string name="join">参加</string>
     <string name="later">後で</string>
-    <string name="launchOnStartDescriptionDesktop">コンピューターの起動時に Session を自動的に起動します。</string>
+    <string name="launchOnStartDescriptionDesktop">コンピューターの起動時に Pollinate を自動的に起動します。</string>
     <string name="launchOnStartDesktop">起動時に起動</string>
-    <string name="launchOnStartupDisabledDesktop">この設定は Linux 上でシステムによって管理されています。自動起動を有効にするには、Session をシステム設定のスタートアップアプリケーションに追加してください。</string>
+    <string name="launchOnStartupDisabledDesktop">この設定は Linux 上でシステムによって管理されています。自動起動を有効にするには、Pollinate をシステム設定のスタートアップアプリケーションに追加してください。</string>
     <string name="learnMore">詳細を知る</string>
     <string name="leave">抜ける</string>
     <string name="leaving">終了しています...</string>
@@ -675,7 +675,7 @@
     <string name="linkPreviewsEnable">リンクプレビューを有効にする</string>
     <string name="linkPreviewsErrorLoad">リンクプレビューを読み込めません</string>
     <string name="linkPreviewsErrorUnsecure">セキュアでないリンクのプレビューは読み込めません</string>
-    <string name="linkPreviewsFirstDescription">送受信する URL のプレビューを表示します。これは便利ですが、Session はプレビューを生成するためにリンクされた サイトにアクセスする必要があります。 Session の設定でいつでもリンクのプレビューをオフにできます。</string>
+    <string name="linkPreviewsFirstDescription">送受信する URL のプレビューを表示します。これは便利ですが、Pollinate はプレビューを生成するためにリンクされた サイトにアクセスする必要があります。 Pollinate の設定でいつでもリンクのプレビューをオフにできます。</string>
     <string name="linkPreviewsSend">リンクプレビューを表示</string>
     <string name="linkPreviewsSendModalDescription">リンクのプレビューを送信するとき、完全なメタデータ保護はありません。</string>
     <string name="linkPreviewsTurnedOff">リンクプレビューが無効です</string>
@@ -685,11 +685,11 @@
     <string name="loadAccountProgressMessage">アカウントを読み込み中</string>
     <string name="loading">読み込み中...</string>
     <string name="lockApp">アプリをロック</string>
-    <string name="lockAppDescription">Session のロックを解除するには、指紋、PIN、パターン、またはパスワードが必要です</string>
-    <string name="lockAppDescriptionIos">Session のロックを解除するには、Touch ID、Face ID、またはパスコードが必要です</string>
+    <string name="lockAppDescription">Pollinate のロックを解除するには、指紋、PIN、パターン、またはパスワードが必要です</string>
+    <string name="lockAppDescriptionIos">Pollinate のロックを解除するには、Touch ID、Face ID、またはパスコードが必要です</string>
     <string name="lockAppEnablePasscode">画面ロックを使うにはiOSでパスコードを設定してください。</string>
     <string name="lockAppLocked">Sessionはロックされています</string>
-    <string name="lockAppQuickResponse">Session がロックされているとクイックレスポンスが利用できません！</string>
+    <string name="lockAppQuickResponse">Pollinate がロックされているとクイックレスポンスが利用できません！</string>
     <string name="lockAppStatus">ロック状態</string>
     <string name="lockAppUnlock">タッチしてロック解錠</string>
     <string name="lockAppUnlocked">Sessionはロック解除されています</string>
@@ -731,7 +731,7 @@
     <string name="messageEmpty">このメッセージは空です。</string>
     <string name="messageErrorDelivery">メッセージの配信に失敗しました</string>
     <string name="messageErrorLimit">メッセージの上限に達しました</string>
-    <string name="messageErrorOld">古いバージョンの Session で暗号化されたメッセージを受信しました。このメッセージはサポートされなくなりました。 送信者に最新のバージョンに更新するように依頼し、メッセージを再送信してください。</string>
+    <string name="messageErrorOld">古いバージョンの Pollinate で暗号化されたメッセージを受信しました。このメッセージはサポートされなくなりました。 送信者に最新のバージョンに更新するように依頼し、メッセージを再送信してください。</string>
     <string name="messageErrorOriginal">元のメッセージが見つかりません。</string>
     <string name="messageInfo">メッセージ詳細</string>
     <string name="messageMarkRead">既読にする</string>
@@ -820,7 +820,7 @@
     <string name="notificationsFastModeDescription">Googleの通知サーバーを使用して、新しいメッセージが確実かつ即座に通知されます。</string>
     <string name="notificationsFastModeDescriptionHuawei">Huaweiの通知サーバーを使用することで、新しいメッセージの通知を即時かつ確実に受け取ることができます。</string>
     <string name="notificationsFastModeDescriptionIos">Appleの通知サーバーの利用で、すぐかつ確実に新しいメッセージの受信を通知されます。</string>
-    <string name="notificationsGenericOnly">送信者名やメッセージ内容なしで、一般的な Session 通知を表示します。</string>
+    <string name="notificationsGenericOnly">送信者名やメッセージ内容なしで、一般的な Pollinate 通知を表示します。</string>
     <string name="notificationsGoToDevice">端末の通知設定に移動</string>
     <string name="notificationsHeaderAllMessages">通知 - 全部</string>
     <string name="notificationsHeaderMentionsOnly">通知設定 メンションのみ</string>
@@ -851,7 +851,7 @@
     <string name="okay">オーケー</string>
     <string name="on">オン</string>
     <string name="onDevice">{device_type} デバイス上</string>
-    <string name="onDeviceDescription">以前に登録した {platform_account} にログインした {device_type} デバイスで、この Session アカウントを開いてください。その後、Session Pro の設定から Pro アクセスを更新してください。</string>
+    <string name="onDeviceDescription">以前に登録した {platform_account} にログインした {device_type} デバイスで、この Pollinate アカウントを開いてください。その後、Session Pro の設定から Pro アクセスを更新してください。</string>
     <string name="onLinkedDevice">リンク済みデバイスで</string>
     <string name="onPlatformStoreWebsite">{platform_store} のウェブサイトで</string>
     <string name="onPlatformWebsite">{platform} のウェブサイトで</string>
@@ -866,12 +866,12 @@
     <string name="onboardingBubbleSessionIsEngineered">Sessionはプライバシーを保護するように設計されています。</string>
     <string name="onboardingBubbleWelcomeToSession">ようこそ、Sessionへ {emoji}</string>
     <string name="onboardingHitThePlusButton">プラスボタンを押すとチャット、グループを作成、または公式コミュニティに参加できます！</string>
-    <string name="onboardingMessageNotificationExplanation">Session が新しいメッセージを通知する方法は2つあります。</string>
+    <string name="onboardingMessageNotificationExplanation">Pollinate が新しいメッセージを通知する方法は2つあります。</string>
     <string name="onboardingPrivacy">プライバシーポリシー</string>
     <string name="onboardingTos">利用規約</string>
     <string name="onboardingTosPrivacy">このサービスを利用することで、<b>利用規約</b>と<b>プライバシーポリシー</b>に同意したことになります。</string>
-    <string name="ongoingAppeal">新しい Session への希望</string>
-    <string name="ongoingAppealDescription">Session が消えてしまうかもしれないと思われたとき、あなたは支援の手を差し伸べてくださいました。\n\n皆さまからのご寄付により、Session Technology Foundation (STF) は、少人数のコントリビューターチームがアプリを維持できるだけの資金を確保できました。\n\n現在は、Session を安全で安定した、オンラインで利用可能な状態に保つことに注力しています。\n\nこの重要な時期に、皆さまのご寄付は Session の支えになります。追加のご寄付があれば、さらに多くの開発者を雇用し、Session の前進に必要な機能をより早く提供できるようになるかもしれません。</string>
+    <string name="ongoingAppeal">新しい Pollinate への希望</string>
+    <string name="ongoingAppealDescription">Pollinate が消えてしまうかもしれないと思われたとき、あなたは支援の手を差し伸べてくださいました。\n\n皆さまからのご寄付により、Session Technology Foundation (STF) は、少人数のコントリビューターチームがアプリを維持できるだけの資金を確保できました。\n\n現在は、Pollinate を安全で安定した、オンラインで利用可能な状態に保つことに注力しています。\n\nこの重要な時期に、皆さまのご寄付は Pollinate の支えになります。追加のご寄付があれば、さらに多くの開発者を雇用し、Pollinate の前進に必要な機能をより早く提供できるようになるかもしれません。</string>
     <string name="onionRoutingPath">パス</string>
     <string name="onionRoutingPathDescription">Sessionは、Sessionの分散型ネットワークの複数のService Nodeを介してメッセージをバウンスすることにより、IPアドレスを隠します。これが現在の経路です:</string>
     <string name="onionRoutingPathDestination">目的先</string>
@@ -903,7 +903,7 @@
     <string name="passwordIncorrect">パスワードが正しくありません</string>
     <string name="passwordNewConfirm">新しいパスワードを確認</string>
     <string name="passwordRemove">パスワードを削除</string>
-    <string name="passwordRemoveShortDescription">Session のロックを解除するために必要なパスワードを削除します。</string>
+    <string name="passwordRemoveShortDescription">Pollinate のロックを解除するために必要なパスワードを削除します。</string>
     <string name="passwordRemovedDescriptionToast">パスワードが削除されました。</string>
     <string name="passwordSet">パスワードをセット</string>
     <string name="passwordSetDescriptionToast">パスワードが設定されました。安全に保管してください。</string>
@@ -920,7 +920,7 @@
     <string name="paymentError">支払いエラー</string>
     <string name="paymentProError">お支払いは正常に処理されましたが、Proステータスの{action_type}中にエラーが発生しました。\n\nネットワーク接続を確認して、再試行してください。</string>
     <string name="permissionChange">権限の変更</string>
-    <string name="permissionMusicAudioDenied">Session は、ファイル、音楽、およびオーディオを送信するために音楽およびオーディオアクセスが必要ですが、それが恒久的に拒否されています。設定に移動して、「権限」を選択し、「音楽およびオーディオ」を有効にしてください。</string>
+    <string name="permissionMusicAudioDenied">Pollinate は、ファイル、音楽、およびオーディオを送信するために音楽およびオーディオアクセスが必要ですが、それが恒久的に拒否されています。設定に移動して、「権限」を選択し、「音楽およびオーディオ」を有効にしてください。</string>
     <string name="permissionsAppleMusic">Sessionはメディア添付ファイルを再生するためにApple Musicを使用する必要があります</string>
     <string name="permissionsAutoUpdate">自動更新</string>
     <string name="permissionsAutoUpdateDescription">起動時に自動的に更新の有無を確認する</string>
@@ -928,12 +928,12 @@
     <string name="permissionsCameraChangeDescriptionIos">カメラへのアクセスは現在有効になっています。無効にするには、設定で「カメラ」の許可をオフにしてください。</string>
     <string name="permissionsCameraDenied">Sessionで写真や動画を撮るには、カメラへのアクセスを許可する必要がありますが、無効になっています。設定 → アプリの権限 をタップして、「カメラ」へのアクセスをオンにしてください。</string>
     <string name="permissionsCameraDescriptionIos">ビデオ通話のためにカメラへのアクセスを許可してください。</string>
-    <string name="permissionsFaceId">Session の画面ロック機能はFace IDを使用します。</string>
+    <string name="permissionsFaceId">Pollinate の画面ロック機能はFace IDを使用します。</string>
     <string name="permissionsKeepInSystemTray">システムトレイに常駐</string>
     <string name="permissionsKeepInSystemTrayDescription">ウィンドウを閉じても、Sessionはバックグラウンドで実行され続けます。</string>
     <string name="permissionsLibrary">Sessionを続行するにはフォトライブラリへのアクセスが必要です。iOS設定でアクセスを有効にできます。</string>
     <string name="permissionsLocalNetworkAccessRequiredCallsIos">通話を行うにはローカルネットワークへのアクセスが必要です。続行するには、設定で「ローカルネットワーク」の許可をオンにしてください。</string>
-    <string name="permissionsLocalNetworkAccessRequiredIos">Session は音声・ビデオ通話を行うためにローカルネットワークへのアクセスが必要です。</string>
+    <string name="permissionsLocalNetworkAccessRequiredIos">Pollinate は音声・ビデオ通話を行うためにローカルネットワークへのアクセスが必要です。</string>
     <string name="permissionsLocalNetworkChangeDescriptionIos">ローカルネットワークへのアクセスは現在有効になっています。無効にするには、設定画面の「ローカルネットワーク」権限をオフにしてください。</string>
     <string name="permissionsLocalNetworkDescriptionIos">音声通話およびビデオ通話を行うためにローカルネットワークへのアクセスを許可してください。</string>
     <string name="permissionsLocalNetworkIos">ローカルネットワーク</string>
@@ -970,15 +970,15 @@
     <string name="proAccessLoading">Pro アクセスを読み込み中</string>
     <string name="proAccessLoadingDescription">Pro アクセス情報はまだ読み込み中です。この処理が完了するまで更新はできません。</string>
     <string name="proAccessLoadingEllipsis">Pro アクセスを読み込み中...</string>
-    <string name="proAccessNetworkLoadError">Pro アクセス情報を読み込むためにネットワークに接続できません。接続が回復するまで、Session を通じた Pro の更新は無効になります。\n\nネットワーク接続を確認して、再試行してください。</string>
+    <string name="proAccessNetworkLoadError">Pro アクセス情報を読み込むためにネットワークに接続できません。接続が回復するまで、Pollinate を通じた Pro の更新は無効になります。\n\nネットワーク接続を確認して、再試行してください。</string>
     <string name="proAccessNotFound">Pro アクセスが見つかりません</string>
-    <string name="proAccessNotFoundDescription">Session は、お客様のアカウントに Pro アクセスがないことを検出しました。これが誤りだと思われる場合は、サポートが必要ですので、Session サポートへご連絡ください。</string>
+    <string name="proAccessNotFoundDescription">Pollinate は、お客様のアカウントに Pro アクセスがないことを検出しました。これが誤りだと思われる場合は、サポートが必要ですので、Pollinate サポートへご連絡ください。</string>
     <string name="proAccessRecover">Pro アクセスを復元</string>
     <string name="proAccessRenew">Pro アクセスを更新</string>
     <string name="proAccessRenewPlatformStoreWebsite">Pro に登録した {platform_account} を使用して、<b><font color="0">{platform_store} ウェブサイト</font></b> 上で Pro アクセスを更新してください。</string>
     <string name="proAccessRenewPlatformWebsite"><b><font color="0">{platform} のウェブサイト</font></b> で、Pro に登録した {platform_account} を使って更新してください。</string>
     <string name="proAccessRestored">Pro アクセスが復元されました</string>
-    <string name="proAccessRestoredDescription">Session がアカウントの Pro アクセスを検出し、復元しました。Pro ステータスが復元されました！</string>
+    <string name="proAccessRestoredDescription">Pollinate がアカウントの Pro アクセスを検出し、復元しました。Pro ステータスが復元されました！</string>
     <string name="proAccessSignUp">Session Pro に最初に <b>{platform_store}</b> を通じて登録したため、Pro へのアクセスを更新するには {platform_account} を使用する必要があります。</string>
     <string name="proActivated">アクティベート済み</string>
     <string name="proActivatingActivation">アクティベート中</string>
@@ -996,7 +996,7 @@
     <string name="proBadge">Pro バッジ</string>
     <string name="proBadgeVisible">Session Pro バッジを他のユーザーに表示する</string>
     <string name="proBadges">バッジ</string>
-    <string name="proBadgesDescription">表示名の横にある限定バッジで Session をサポートしていることを示してください。</string>
+    <string name="proBadgesDescription">表示名の横にある限定バッジで Pollinate をサポートしていることを示してください。</string>
     <plurals name="proBadgesSent">
         <item quantity="other">%1$s 件の Pro バッジを送信済み</item>
     </plurals>
@@ -1043,8 +1043,8 @@
     </plurals>
     <string name="proMessageInfoFeatures">このメッセージには以下の Session Pro 機能が使用されています:</string>
     <string name="proNewInstallation">新たにインストールして</string>
-    <string name="proNewInstallationDescription">このデバイスに {platform_store} を通じて Session を再インストールし、リカバリーパスワードでアカウントを復元し、Session Pro の設定から Pro を更新してください。</string>
-    <string name="proNewInstallationUpgrade">{platform_store} 経由でこのデバイスに Session を再インストールし、リカバリーパスワードを使用してアカウントを復元した後、Session Pro の設定から Pro にアップグレードしてください。</string>
+    <string name="proNewInstallationDescription">このデバイスに {platform_store} を通じて Pollinate を再インストールし、リカバリーパスワードでアカウントを復元し、Session Pro の設定から Pro を更新してください。</string>
+    <string name="proNewInstallationUpgrade">{platform_store} 経由でこのデバイスに Pollinate を再インストールし、リカバリーパスワードを使用してアカウントを復元した後、Session Pro の設定から Pro にアップグレードしてください。</string>
     <string name="proOptionsRenewalSubtitle">現在、更新するには以下の3つの方法があります：</string>
     <string name="proOptionsTwoRenewalSubtitle">現時点で、更新する方法は 2 つあります：</string>
     <string name="proPercentOff">{percent}% オフ</string>
@@ -1055,14 +1055,14 @@
     <string name="proPlanRenewSupport">Session Pro アクセスが更新されました！Session Network をご支援いただきありがとうございます。</string>
     <string name="proReactivatingActivation">再アクティベート中</string>
     <string name="proRefundDescription">ご利用いただけなくなるのは残念です。返金をリクエストする前に知っておくべきことがあります。</string>
-    <string name="proRefundNextSteps">{platform} で返金申請の処理中です。通常は 24～48 時間かかります。決定に応じて、Session 内の Pro ステータスが変更される場合があります。</string>
-    <string name="proRefundRequestStorePolicies">払い戻しリクエストは、<b>{platform} ウェブサイト</b>を通じて{platform}によってのみ処理されます。\n\n{platform}の払い戻しポリシーにより、Session の開発者は払い戻しリクエストの結果に影響を与えることができません。これには、リクエストが承認されるか却下されるか、および全額または一部の返金が行われるかが含まれます。</string>
+    <string name="proRefundNextSteps">{platform} で返金申請の処理中です。通常は 24～48 時間かかります。決定に応じて、Pollinate 内の Pro ステータスが変更される場合があります。</string>
+    <string name="proRefundRequestStorePolicies">払い戻しリクエストは、<b>{platform} ウェブサイト</b>を通じて{platform}によってのみ処理されます。\n\n{platform}の払い戻しポリシーにより、Pollinate の開発者は払い戻しリクエストの結果に影響を与えることができません。これには、リクエストが承認されるか却下されるか、および全額または一部の返金が行われるかが含まれます。</string>
     <string name="proRefunding">Pro の返金処理中</string>
-    <string name="proRefundingDescription">Session Pro の返金処理はすべて {platform_store} を通じて {platform} によって行われます。\n\n{platform} の返金ポリシーにより、Session の開発者は返金申請の結果に影響を与えることができません。これには申請の承認・却下の判断、および全額または一部返金かどうかも含まれます。</string>
+    <string name="proRefundingDescription">Session Pro の返金処理はすべて {platform_store} を通じて {platform} によって行われます。\n\n{platform} の返金ポリシーにより、Pollinate の開発者は返金申請の結果に影響を与えることができません。これには申請の承認・却下の判断、および全額または一部返金かどうかも含まれます。</string>
     <string name="proRenewAnimatedDisplayPicture">アニメーション付き表示画像を再び使いたいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
     <string name="proRenewBeta">Pro ベータ版を更新</string>
     <string name="proRenewLongerMessages">長いメッセージを再び送りたいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
-    <string name="proRenewMaxPotential">Session を最大限に活用したいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
+    <string name="proRenewMaxPotential">Pollinate を最大限に活用したいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
     <string name="proRenewPinFiveConversations">{limit} 件以上の会話を再びピン留めしたいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
     <string name="proRenewPinMoreConversations">さらに多くの会話を再びピン留めしたいですか？\nPro アクセスを更新して、見逃していた機能を解放しましょう。</string>
     <string name="proRenewTosPrivacy">更新することで、Session Pro の<b>利用規約</b> {icon} および <b>プライバシーポリシー</b> {icon} に同意したことになります</string>
@@ -1083,7 +1083,7 @@
     <string name="proStatusNetworkErrorContinue">Pro のステータスを確認するためにネットワークに接続できません。接続が回復するまで続行できません。\n\nネットワーク接続を確認して、再試行してください。</string>
     <string name="proStatusNetworkErrorDescription">Pro ステータスを確認するためにネットワークに接続できません。接続が回復するまで、Pro へのアップグレードはできません。\n\nネットワーク接続を確認して、再試行してください。</string>
     <string name="proStatusRefreshNetworkError">Pro ステータスを更新するためにネットワークに接続できません。このページ上の一部の操作は接続が回復するまで無効になります。\n\nネットワーク接続を確認して、再試行してください。</string>
-    <string name="proStatusRenewError">現在の Pro アクセスを読み込むためにネットワークへ接続できません。接続が回復するまでは、Session から Pro の更新は無効になります。\n\nネットワーク接続を確認し、再試行してください。</string>
+    <string name="proStatusRenewError">現在の Pro アクセスを読み込むためにネットワークへ接続できません。接続が回復するまでは、Pollinate から Pro の更新は無効になります。\n\nネットワーク接続を確認し、再試行してください。</string>
     <string name="proSupportDescription">Pro に関するヘルプが必要ですか？サポートチームにリクエストを送信してください。</string>
     <string name="proTosDescription">{action_type}によって、Session ProがSessionプロトコルを通じて{activation_type}されます。{entity}はそのアクティベーションを支援しますが、Session Proの提供者ではありません。また、{entity}はSession Proのパフォーマンス、可用性、または機能に関して責任を負いません。</string>
     <string name="proTosPrivacy">アップデートすることで、Session Pro の <b>利用規約</b> {icon} および <b>プライバシーポリシー</b> {icon} に同意したことになります</string>
@@ -1123,11 +1123,11 @@
     <string name="qrScan">QRコードをスキャン</string>
     <string name="qrView">QRコードを表示</string>
     <string name="qrYoursDescription">友達があなたのQRコードをスキャンすることでメッセージを送信できます</string>
-    <string name="quit">Session を終了</string>
+    <string name="quit">Pollinate を終了</string>
     <string name="quitButton">終了</string>
     <string name="rateSession">Sessionを評価しますか？</string>
     <string name="rateSessionApp">アプリを評価</string>
-    <string name="rateSessionModalDescription">Session をご利用いただきありがとうございます。お時間があれば、{storevariant} で評価していただけると、他の方がプライベートで安全なメッセージを見つける手助けになります！</string>
+    <string name="rateSessionModalDescription">Pollinate をご利用いただきありがとうございます。お時間があれば、{storevariant} で評価していただけると、他の方がプライベートで安全なメッセージを見つける手助けになります！</string>
     <string name="read">既読</string>
     <string name="readMoreCapital">続きを読む</string>
     <string name="readReceipts">既読通知</string>
@@ -1173,7 +1173,7 @@
         <item quantity="other">メンバーとそのメッセージを削除</item>
     </plurals>
     <string name="removePasswordFail">パスワードを削除できませんでした</string>
-    <string name="removePasswordModalDescription">Session の現在のパスワードを削除します。ローカルに保存されたデータは、端末に保存されるランダムに生成されたキーで再暗号化されます。</string>
+    <string name="removePasswordModalDescription">Pollinate の現在のパスワードを削除します。ローカルに保存されたデータは、端末に保存されるランダムに生成されたキーで再暗号化されます。</string>
     <plurals name="removingMember">
         <item quantity="other">メンバーを削除中</item>
     </plurals>
@@ -1200,7 +1200,7 @@
     <string name="resync">再同期</string>
     <string name="retry">再試行</string>
     <string name="reviewLimit">レビュー制限</string>
-    <string name="reviewLimitDescription">最近すでに Session を評価いただいているようです。フィードバックありがとうございます！</string>
+    <string name="reviewLimitDescription">最近すでに Pollinate を評価いただいているようです。フィードバックありがとうございます！</string>
     <string name="runAppBackground">アプリをバックグラウンドで実行</string>
     <string name="runSessionBackground">Sessionをバックグラウンドで実行しますか？</string>
     <string name="runSessionBackgroundDescription">スローモードを使用しているため、通知の改善のためにSessionをバックグラウンドで実行することをおすすめします。これにより通知の一貫性が向上する可能性がありますが、システムによってバックグラウンド活動が制限されることがあります。\n\nこの設定は後で［設定］で変更できます。</string>
@@ -1212,7 +1212,7 @@
     <string name="screenSecurity">スクリーンセキュリティ</string>
     <string name="screenshotNotifications">スクリーンショット通知</string>
     <string name="screenshotNotificationsDescription">連絡先が1対1チャットのスクリーンショットを撮ったときに通知を受け取ります</string>
-    <string name="screenshotProtectionDescriptionDesktop">このデバイスで撮影されたスクリーンショットに、Session ウィンドウを表示しないようにします。</string>
+    <string name="screenshotProtectionDescriptionDesktop">このデバイスで撮影されたスクリーンショットに、Pollinate ウィンドウを表示しないようにします。</string>
     <string name="screenshotProtectionDesktop">スクリーンショット保護</string>
     <string name="screenshotTaken"><b>{name}</b>はスクリーンショットを撮りました</string>
     <string name="search">検索</string>
@@ -1244,12 +1244,12 @@
     <string name="sessionInviteAFriend">友達を招待</string>
     <string name="sessionMessageRequests">メッセージリクエスト</string>
     <string name="sessionNetworkCurrentPrice">現在の SESH 価格</string>
-    <string name="sessionNetworkDescription">メッセージは Session Network を使用して送信されます。このネットワークは Session Token によってインセンティブを受けたノードで構成されており、Session の分散性と安全性を保っています。<font color="0"><b>詳しくはこちら</b> {icon}</font></string>
+    <string name="sessionNetworkDescription">メッセージは Session Network を使用して送信されます。このネットワークは Session Token によってインセンティブを受けたノードで構成されており、Pollinate の分散性と安全性を保っています。<font color="0"><b>詳しくはこちら</b> {icon}</font></string>
     <string name="sessionNetworkLearnAboutStaking">ステーキングについて学ぶ</string>
     <string name="sessionNetworkMarketCap">時価総額</string>
     <string name="sessionNetworkNodesSecuring"><font color="0">自分のメッセージ</font>を保護する Session ノード</string>
     <string name="sessionNetworkNodesSwarm"><font color="0">自分のスウォーム内</font>の Session ノード</string>
-    <string name="sessionNetworkNotificationLive">Session Token が始動しました！設定内の新しい Session Network セクションを確認して、Session Token がどのように Session を支えているかを学びましょう。</string>
+    <string name="sessionNetworkNotificationLive">Session Token が始動しました！設定内の新しい Session Network セクションを確認して、Session Token がどのように Pollinate を支えているかを学びましょう。</string>
     <string name="sessionNetworkSecuredBy">ネットワークのセキュリティ提供元</string>
     <string name="sessionNetworkTokenDescription">ネットワークの安全性を確保するために Session Token をステーキングすると、Staking Reward Pool から SESH の報酬を獲得できます。</string>
     <string name="sessionNew"><font color="0"><b>•</b> 新規</font></string>
@@ -1261,16 +1261,16 @@
     <string name="sessionSettings">設定</string>
     <string name="set">セット</string>
     <string name="setCommunityDisplayPicture">コミュニティのプロフィール写真を設定</string>
-    <string name="setPasswordModalDescription">Session のパスワードを設定します。ローカルに保存されたデータはこのパスワードで暗号化されます。Session の起動時に毎回このパスワードの入力が求められます。</string>
+    <string name="setPasswordModalDescription">Pollinate のパスワードを設定します。ローカルに保存されたデータはこのパスワードで暗号化されます。Pollinate の起動時に毎回このパスワードの入力が求められます。</string>
     <string name="settingsCannotChangeDesktop">設定を更新できません</string>
-    <string name="settingsRestartDescription">新しい設定を適用するために Session を再起動する必要があります.</string>
+    <string name="settingsRestartDescription">新しい設定を適用するために Pollinate を再起動する必要があります.</string>
     <string name="settingsScreenSecurityDesktop">スクリーンセキュリティ</string>
     <string name="settingsStartCategoryDesktop">起動</string>
     <string name="share">共有</string>
     <string name="shareAccountIdDescription">友達をSession に招待して、チャットを始めましょう。アカウントIDを共有して招待できます。</string>
     <string name="shareAccountIdDescriptionCopied">いつでもどこでも友達と共有 — ここで会話を始めましょう</string>
     <string name="shareExtensionDatabaseError">データベースを開く際に問題が発生しました。アプリを再起動して再度お試しください。</string>
-    <string name="shareExtensionNoAccountError">Session のアカウントをまだお持ちでないようです。\n\n共有するには、 Session アプリで作成する必要があります。</string>
+    <string name="shareExtensionNoAccountError">Pollinate のアカウントをまだお持ちでないようです。\n\n共有するには、 Pollinate アプリで作成する必要があります。</string>
     <string name="shareGroupMessageHistory">このユーザーとグループメッセージ履歴を共有しますか？</string>
     <string name="shareToSession">Sessionに共有</string>
     <string name="sharingSupportMultipleMedia">申し訳ありませんが、Sessionは複数の画像および動画の同時共有のみをサポートしています</string>
@@ -1314,11 +1314,11 @@
     <string name="updateDownloaded">更新がインストールされました。再起動するにはクリックしてください。</string>
     <string name="updateDownloading">ダウンロード中のアップデート: {percent_loader}%</string>
     <string name="updateError">更新できませんでした</string>
-    <string name="updateErrorDescription">Sessionの更新に失敗しました。https://getsession.org/downloadにアクセスして新しいバージョンを手動でインストールしてください。その後、この問題についてヘルプセンターにご連絡ください。</string>
+    <string name="updateErrorDescription">Sessionの更新に失敗しました。</string>
     <string name="updateGroupInformation">グループ情報を更新</string>
     <string name="updateGroupInformationDescription">グループ名と説明はすべてのグループメンバーに表示されます。</string>
     <string name="updateGroupInformationEnterShorterDescription">グループの説明をもっと短く入力してください</string>
-    <string name="updateNewVersion">Session のバージョンアップが利用可能です。タップすると更新します。</string>
+    <string name="updateNewVersion">Pollinate のバージョンアップが利用可能です。タップすると更新します。</string>
     <string name="updateNewVersionDescription">Sessionの新しいバージョン({version})が利用可能です。</string>
     <string name="updateProfileInformation">プロフィール情報を更新</string>
     <string name="updateProfileInformationDescription">表示名と表示画像はすべての会話で表示されます。</string>
@@ -1329,7 +1329,7 @@
     <string name="updates">アップデート</string>
     <string name="updating">更新中...</string>
     <string name="upgrade">アップグレード</string>
-    <string name="upgradeSession">Session をアップグレード</string>
+    <string name="upgradeSession">Pollinate をアップグレード</string>
     <string name="upgradeTo">アップグレード先:</string>
     <string name="uploading">送信中</string>
     <string name="urlCopy">URLをコピー</string>
@@ -1352,7 +1352,7 @@
     <string name="window">ウィンドウ</string>
     <string name="yes">はい</string>
     <string name="you">あなた</string>
-    <string name="yourCpuIsUnsupportedSSE42">お使いの CPU は SSE 4.2 命令をサポートしていません。これは Linux x64 オペレーティングシステム上の Session が画像を処理するために必要です。互換性のある CPU にアップグレードするか、別のオペレーティングシステムをご使用ください。</string>
+    <string name="yourCpuIsUnsupportedSSE42">お使いの CPU は SSE 4.2 命令をサポートしていません。これは Linux x64 オペレーティングシステム上の Pollinate が画像を処理するために必要です。互換性のある CPU にアップグレードするか、別のオペレーティングシステムをご使用ください。</string>
     <string name="yourRecoveryPassword">リカバリパスワード</string>
     <string name="zoomFactor">ズーム倍率</string>
     <string name="zoomFactorDescription">テキストと視覚要素のサイズを調整します。</string>

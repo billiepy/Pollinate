@@ -18,6 +18,7 @@ import com.music.bitchord.data.lyrics.LyricLine
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.res.ResourcesCompat
+import com.music.bitchord.AppBrand
 import com.music.bitchord.R
 import com.music.bitchord.ui.replay.Fonts
 import com.music.bitchord.ui.replay.drawArtwork
@@ -251,7 +252,7 @@ private fun layoutStory(
     if (showLogo) {
         baseline += lineH
         val brand = type.body(30f, 0x99FFFFFF.toInt(), bold = true)
-        val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_logo, null) }.getOrNull()
+        val mark = runCatching { ResourcesCompat.getDrawable(context.resources, R.drawable.ic_brand_logo, null) }.getOrNull()
         var brandX = textX
         if (mark != null) {
             val markH = 22f
@@ -676,7 +677,7 @@ private const val CARD_MARGIN = 72f
 private const val CARD_CONTENT_W = CARD_W - CARD_MARGIN * 2
 
 private const val LOGO_GAP = 20f
-private const val BRAND = "BitChord"
+private const val BRAND = AppBrand.NAME
 
 /** Baseline of the mark at the top right, and just under it where the gap starts. */
 private const val HEADER_BASELINE = 132f

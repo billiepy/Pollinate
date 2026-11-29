@@ -204,10 +204,10 @@ class ProStatusManager @Inject constructor(
                     ?: configFactory.get()
                         .withUserConfigs { it.userProfile.getRefundRequested() != null }
                 ProDataState(
-                    type = proStatusState.lastUpdated?.let { (response, confirmedAt) ->
+                    type = if (!isPostPro()) ProStatus.NeverSubscribed else proStatusState.lastUpdated?.let { (response, confirmedAt) ->
                         response.toProStatus(nowMs, application, refundInProgress, confirmedAt)
-                    } ?: if (isPostPro()) seedDisplayStatusFromConfig() else ProStatus.NeverSubscribed,
-                    showProBadge = showProBadgePreference,
+                    } ?: seedDisplayStatusFromConfig(),
+                    showProBadge = isPostPro() && showProBadgePreference,
                     refreshState = proDataRefreshState
                 )
             }// debug data
@@ -885,7 +885,7 @@ class ProStatusManager @Inject constructor(
     }
 
     fun isPostPro(): Boolean {
-        return prefs.forcePostPro()
+        return false
     }
 
     fun getCharacterLimit(isPro: Boolean): Int {

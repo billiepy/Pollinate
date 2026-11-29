@@ -3,6 +3,7 @@ package com.music.bitchord.playback.smart
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.music.bitchord.AppBrand
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
@@ -46,8 +47,13 @@ object AutomixModels {
      * below, so new weights need a new app version, not just new assets. On
      * disk they keep the plain names.
      */
-    private const val RELEASE_URL =
+    private const val FALLBACK_RELEASE_URL =
         "https://github.com/kushagrasinghx/BitChord/releases/latest/download/model_"
+
+    private val RELEASE_URL: String
+        get() = AppBrand.UPDATE_REPO.trim().takeIf { it.isNotEmpty() }
+            ?.let { "https://github.com/$it/releases/latest/download/model_" }
+            ?: FALLBACK_RELEASE_URL
 
     val BEAT = Model(
         BeatTracker.MODEL_ASSET,

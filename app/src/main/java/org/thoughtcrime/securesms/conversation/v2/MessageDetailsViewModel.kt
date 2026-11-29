@@ -289,21 +289,7 @@ class MessageDetailsViewModel @AssistedInject constructor(
                 openImage(command.imageIndex)
             }
 
-            is Commands.ShowProBadgeCTA -> {
-                val features = state.value.proFeatures
-                _dialogState.update {
-                    val proSubscription = proStatusManager.proDataState.value.type
-                    it.copy(
-                        proBadgeCTA = when{
-                            features.size > 1 -> ProBadgeCTA.Generic(proSubscription) // always show the generic cta when there are more than 1 feature
-
-                            features.contains(ProMessageFeature.HIGHER_CHARACTER_LIMIT) -> ProBadgeCTA.LongMessage(proSubscription)
-                            features.contains(ProProfileFeature.ANIMATED_AVATAR) -> ProBadgeCTA.AnimatedProfile(proSubscription)
-                            else -> ProBadgeCTA.Generic(proSubscription)
-                        }
-                    )
-                }
-            }
+            is Commands.ShowProBadgeCTA -> Unit
 
             is Commands.HideProBadgeCTA -> {
                 _dialogState.update { it.copy(proBadgeCTA = null) }

@@ -163,7 +163,7 @@ fun HomeDialogs(
             }
         }
 
-        if(showExpiring && dialogsState.proExpiringCTA != null){
+        if (false && showExpiring && dialogsState.proExpiringCTA != null){
             val context = LocalContext.current
             AnimatedSessionProCTA(
                 heroImageBg = R.drawable.cta_hero_generic_bg,
@@ -202,7 +202,7 @@ fun HomeDialogs(
             }
         }
 
-        if (showExpired && dialogsState.proExpiredCTA) {
+        if (false && showExpired && dialogsState.proExpiredCTA) {
             val context = LocalContext.current
             AnimatedSessionProCTA(
                 heroImageBg = R.drawable.cta_hero_generic_bg,
@@ -241,7 +241,7 @@ fun HomeDialogs(
             }
         }
 
-        if (showDonation && dialogsState.donationCTA) {
+        if (false && showDonation && dialogsState.donationCTA) {
             DonationDialog(
                 sendCommand = sendCommand
             )
