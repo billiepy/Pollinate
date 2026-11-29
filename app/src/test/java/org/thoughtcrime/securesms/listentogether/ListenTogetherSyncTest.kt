@@ -566,12 +566,12 @@ class ListenTogetherSyncTest {
             transport.peerA = phoneA
             transport.peerB = phoneB
 
-            // Open Listen Together on A -> sends PING immediately, and again every 5s
+            // Open Listen Together on A -> sends PING immediately, and again every 15s
             phoneA.engine.startPingLoop()
             advanceTimeBy(1_000L)
             runCurrent()
-            //Wait until pong returns within 6s max RTT
-            advanceTimeBy(6_000L)
+            // Wait until second ping fires at 15s and pong returns
+            advanceTimeBy(16_000L)
             runCurrent()
 
             assertEquals(2, phoneA.sentPayloads.count { it.type == ListenTogetherPayload.TYPE_PING })

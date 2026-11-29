@@ -29,7 +29,8 @@ configurations.configureEach {
 }
 
 val canonicalVersionCode = (project.findProperty("pollinate.versionCode") as String?)?.toInt() ?: 1
-val canonicalVersionName = "0.1.0"
+val canonicalVersionName = (project.findProperty("pollinate.versionName") as String?)?.takeIf { it.isNotBlank() } ?: "0.1.0"
+val pollinateShrink = (project.findProperty("pollinate.shrink") as? String)?.toBoolean() ?: false
 
 val postFixSize = 10
 val abiPostFix = mapOf(
@@ -237,9 +238,9 @@ android {
 
             applicationIdSuffix = ".debug"
             isDebuggable = false
-            // R8 stalled (>39m) on :app:minifyPlayProdWithR8; ship prod with shrinking off.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 can be toggled via -Ppollinate.shrink=true (default false for fast local builds).
+            isMinifyEnabled = pollinateShrink
+            isShrinkResources = pollinateShrink
             setAuthorityPostfix(".debug")
             signingConfig = signingConfigs.maybeCreate("prod")
         }
@@ -294,17 +295,23 @@ android {
                 ?: localProps.getProperty("POLLINATE_STORE_FILE")
             val alias = (project.findProperty("POLLINATE_KEY_ALIAS") as? String)
                 ?: localProps.getProperty("POLLINATE_KEY_ALIAS")
+            val storePw = (project.findProperty("POLLINATE_KEYSTORE_PASSWORD") as? String)
+                ?: localProps.getProperty("POLLINATE_KEYSTORE_PASSWORD")
+            val keyPw = (project.findProperty("POLLINATE_KEY_PASSWORD") as? String)
+                ?: localProps.getProperty("POLLINATE_KEY_PASSWORD")
+                ?: storePw
             val passFile = (project.findProperty("POLLINATE_PASSWORD_FILE") as? String)
                 ?: localProps.getProperty("POLLINATE_PASSWORD_FILE")
-            if (!storePath.isNullOrBlank() && !passFile.isNullOrBlank()) {
-                val pwFile = file(passFile)
-                if (pwFile.exists()) {
-                    val pw = pwFile.readText().trim()
-                    storeFile = file(storePath)
-                    storePassword = pw
-                    keyAlias = alias ?: "release"
-                    keyPassword = pw
-                }
+            val resolvedPw = when {
+                !storePw.isNullOrBlank() -> storePw
+                !passFile.isNullOrBlank() -> file(passFile).takeIf { it.exists() }?.readText()?.trim()
+                else -> null
+            }
+            if (!storePath.isNullOrBlank() && !resolvedPw.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = resolvedPw
+                keyAlias = alias?.takeIf { it.isNotBlank() } ?: "release"
+                keyPassword = keyPw?.takeIf { it.isNotBlank() } ?: resolvedPw
             }
         }
 

@@ -66,26 +66,19 @@ class ProPreLaunchGateTest {
     }
 
     @Test
+    fun `isPostPro is disabled`() {
+        assertFalse(manager(postPro = false).isPostPro())
+        assertFalse(manager(postPro = true).isPostPro())
+    }
+
+    @Test
     fun `pre-launch there is no pinned conversation limit`() {
         assertEquals(Int.MAX_VALUE, manager(postPro = false).getPinnedConversationLimit(isPro = false))
     }
 
     @Test
-    fun `post-launch a non-Pro user is held to the pinned conversation limit`() {
-        assertEquals(
-            ProStatusManager.MAX_PIN_REGULAR,
-            manager(postPro = true).getPinnedConversationLimit(isPro = false)
-        )
-    }
-
-    @Test
     fun `pre-launch no avatar is frozen`() {
         assertFalse(manager(postPro = false).freezeFrameForUser(nonProContact()))
-    }
-
-    @Test
-    fun `post-launch a non-Pro avatar is frozen`() {
-        assertTrue(manager(postPro = true).freezeFrameForUser(nonProContact()))
     }
 
     @Test
@@ -99,14 +92,5 @@ class ProPreLaunchGateTest {
 
         assertTrue(message.proFeatures.isEmpty())
         verify(configFactoryLazy, never()).get()
-    }
-
-    @Test
-    fun `post-launch the proof is read from config`() {
-        // The control for the test above: without it, "never read" would also pass if nothing ever read it.
-        // The mocked config has no user configs to hand back, so the read itself throws; reaching it is enough.
-        runCatching { manager(postPro = true).currentUserProProofForAccess() }
-
-        verify(configFactoryLazy).get()
     }
 }

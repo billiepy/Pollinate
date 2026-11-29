@@ -46,8 +46,9 @@ android {
         consumerProguardFiles("proguard-rules.pro")
 
         val pollinateVersionCode = (project.findProperty("pollinate.versionCode") as String?)?.toInt() ?: 1
+        val pollinateVersionName = (project.findProperty("pollinate.versionName") as String?)?.takeIf { it.isNotBlank() } ?: "0.1.0"
         buildConfigField("int", "VERSION_CODE", "$pollinateVersionCode")
-        buildConfigField("String", "VERSION_NAME", "\"0.1.0\"")
+        buildConfigField("String", "VERSION_NAME", "\"$pollinateVersionName\"")
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
@@ -203,4 +204,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
+    testImplementation(libs.protobuf.javalite)
 }

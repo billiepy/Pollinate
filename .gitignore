@@ -20,6 +20,9 @@ ffpr
 pkcs11.password
 app/play
 app/huawei
+play/
+*.apk
+*.aab
 release-creds.toml
 scripts/__pycache__
 

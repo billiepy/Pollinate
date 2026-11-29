@@ -25,6 +25,31 @@ kotlin {
     applyDefaultHierarchyTemplate()
 
     sourceSets {
+        val generateAppBrand by tasks.registering {
+            val updateRepo = providers.gradleProperty("pollinate.updateRepo").orElse("billiepy/Pollinate")
+            val outDir = layout.buildDirectory.dir("generated/appbrand/commonMain/kotlin")
+            inputs.property("updateRepo", updateRepo)
+            outputs.dir(outDir)
+            doLast {
+                val repo = updateRepo.get().trim().replace("\\", "\\\\").replace("\"", "\\\"")
+                val file = outDir.get().file("com/music/bitchord/AppBrandConfig.kt").asFile
+                file.parentFile.mkdirs()
+                file.writeText(
+                    """
+                    package com.music.bitchord
+
+                    internal object AppBrandConfig {
+                        const val UPDATE_REPO = "$repo"
+                    }
+                    """.trimIndent() + "\n"
+                )
+            }
+        }
+
+        commonMain {
+            kotlin.srcDir(generateAppBrand.map { layout.buildDirectory.dir("generated/appbrand/commonMain/kotlin").get() })
+        }
+
         val jvmSharedMain by creating {
             dependsOn(commonMain.get())
             dependencies {
