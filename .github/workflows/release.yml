@@ -41,7 +41,7 @@ jobs:
           "$SDK_MANAGER" --install \
             "platform-tools" \
             "ndk;27.0.12077973" \
-            "platforms;android-37" \
+            "platforms;android-37.0" \
             "build-tools;36.0.0"
 
       - name: Cache Gradle
