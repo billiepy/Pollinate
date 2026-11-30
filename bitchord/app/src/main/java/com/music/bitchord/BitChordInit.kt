@@ -23,6 +23,7 @@ import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.scrobbling.LastFM
+import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.smb.SmbCoverFetcher
@@ -147,6 +148,7 @@ object BitChordInit {
         AppSettings.init(app, authStore)
         // Session owns onboarding & identity; skip BitChord's standalone welcome flow.
         AppSettings.setOnboardingComplete()
+        ScrobbleRetry.install(app)
 
         com.music.bitchord.playback.smart.AutomixModels.install(app)
         com.music.bitchord.data.sources.addon.AddonAuth.init(app)
@@ -157,9 +159,9 @@ object BitChordInit {
         BoundedContextPersistence.init(app)
         com.music.bitchord.playback.PartyPersonalQueueStash.init(app)
         OriginalVersion.init(app)
-        Downloads.init(app)
-        PlaylistSync.init(app)
-        com.music.bitchord.data.backup.DriveBackup.init(app)
+        val recordInit = thread(name = "startup-records") {
+            Downloads.init(app)
+        }
         ListeningStats.init(app)
         ArtistFacts.init(app)
         AudioCache.init(app)
@@ -173,8 +175,16 @@ object BitChordInit {
         }
 
         initLastfm()
+        recordInit.join()
+        PlaylistSync.init(app)
+        com.music.bitchord.data.backup.DriveBackup.init(app)
         com.music.bitchord.data.presence.AndroidPresence.install(app)
         backgroundInit.join()
+        CoroutineScope(Dispatchers.IO).launch {
+            Downloads.reclaimOrphanedPackages(app)
+            Downloads.reclaimOrphanedArtwork(app)
+        }
+        ScrobbleRetry.flushAsync()
     }
 
     private fun initLastfm() {
