@@ -14,7 +14,7 @@ private const val NEW_ACCOUNT = "HomeActivity_NEW_ACCOUNT"
 private const val FROM_ONBOARDING = "HomeActivity_FROM_ONBOARDING"
 
 /**
- * Thin launcher redirect into BitChord's MainActivity once ScreenLockActionBarActivity
+ * Thin launcher redirect into Pollinate's MainActivity once ScreenLockActionBarActivity
  * confirms the user is registered, migrated, and unlocked.
  */
 @AndroidEntryPoint

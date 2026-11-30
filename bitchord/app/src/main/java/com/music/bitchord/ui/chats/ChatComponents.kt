@@ -186,7 +186,7 @@ private fun GroupClusterAvatar(
 }
 
 /**
- * Reuses BitChord's Liquid Glass / Haze surface treatment for floating chat controls.
+ * Reuses Pollinate's Liquid Glass / Haze surface treatment for floating chat controls.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable

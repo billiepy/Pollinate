@@ -143,7 +143,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         initializeSecurityProvider()
         initializeLogging()
         initializeCrashHandling()
-        com.music.bitchord.BitChordInit.onCreate(this)
+        com.music.bitchord.PollinateInit.onCreate(this)
         org.thoughtcrime.securesms.listentogether.ListenTogetherManager.init(this)
         com.music.bitchord.data.chat.ChatBackend.repository = sessionChatRepository.get()
         com.music.bitchord.data.chat.ChatBackend.settingsNavigator = object : com.music.bitchord.data.chat.SessionSettingsNavigator {
@@ -234,7 +234,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
             override fun createCameraCaptureUri(context: android.content.Context): android.net.Uri? {
                 return runCatching {
                     val dir = org.session.libsignal.utilities.ExternalStorageUtil.getImageDir(context)
-                    val file = java.io.File.createTempFile("bitchord-cam-", ".jpg", dir)
+                    val file = java.io.File.createTempFile("pollinate-cam-", ".jpg", dir)
                     org.thoughtcrime.securesms.util.FileProviderUtil.getUriFor(context, file)
                 }.getOrNull()
             }

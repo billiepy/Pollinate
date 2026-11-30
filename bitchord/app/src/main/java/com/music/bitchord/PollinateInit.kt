@@ -47,10 +47,10 @@ import okhttp3.OkHttpClient
 import kotlin.concurrent.thread
 
 /**
- * Plain initializer replacing BitChordApplication when BitChord is embedded
+ * Plain initializer replacing PollinateApplication when Pollinate is embedded
  * inside Session's ApplicationContext.
  */
-object BitChordInit {
+object PollinateInit {
 
     @Volatile
     lateinit var authStore: AuthStore
@@ -63,7 +63,7 @@ object BitChordInit {
                     chain.request().newBuilder()
                         .header(
                             "User-Agent",
-                            "BitChord/${BuildConfig.VERSION_NAME} (Android; +https://github.com/kushagrasinghx/BitChord)",
+                            "Pollinate/${BuildConfig.VERSION_NAME} (Android; +https://github.com/billiepy/Pollinate)",
                         )
                         .build(),
                 )
@@ -76,7 +76,7 @@ object BitChordInit {
             .any { java.io.File("$it/egl/libEGL_emulation.so").exists() }
 
     /**
-     * Merges BitChord's Coil artwork fetchers, SVG decoder, and artwork disk cache
+     * Merges Pollinate's Coil artwork fetchers, SVG decoder, and artwork disk cache
      * onto the host Application's shared ImageLoader.
      */
     fun configureCoil(builder: ImageLoader.Builder, context: Context): ImageLoader.Builder =
@@ -127,7 +127,7 @@ object BitChordInit {
         LyricsTranslation.cacheDir = app.cacheDir
 
         authStore = AuthStore(app)
-        val backgroundInit = thread(name = "bitchord-startup-init") {
+        val backgroundInit = thread(name = "pollinate-startup-init") {
             SourceRegistry.init(app)
             AndroidStreamHooks.initInnerTubeX(app)
             CanvasCache.init(app)
@@ -146,7 +146,7 @@ object BitChordInit {
         }
 
         AppSettings.init(app, authStore)
-        // Session owns onboarding & identity; skip BitChord's standalone welcome flow.
+        // Session owns onboarding & identity; skip Pollinate's standalone welcome flow.
         AppSettings.setOnboardingComplete()
         ScrobbleRetry.install(app)
 

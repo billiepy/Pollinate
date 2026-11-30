@@ -25,7 +25,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.AppBrand
-import com.music.bitchord.ui.onboarding.BitChordLogoMark
+import com.music.bitchord.ui.onboarding.PollinateLogoMark
 import network.loki.messenger.R
 import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingPillButton
 import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingScaffold
@@ -63,7 +63,7 @@ internal fun LandingScreen(
 
     GlassOnboardingScaffold(pageKey = "landing") {
         Spacer(Modifier.height(64.dp))
-        BitChordLogoMark(
+        PollinateLogoMark(
             modifier = Modifier.size(44.dp),
         )
         Spacer(Modifier.height(24.dp))

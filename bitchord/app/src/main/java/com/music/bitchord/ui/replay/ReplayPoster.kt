@@ -587,7 +587,7 @@ private fun drawGenres(canvas: Canvas, context: Context, type: Fonts, summary: R
 
 private fun drawFooter(canvas: Canvas, context: Context, type: Fonts) {
     canvas.drawText(
-        context.getString(R.string.counted_on_device_with_bitchord),
+        context.getString(R.string.counted_on_device_with_pollinate),
         MARGIN,
         POSTER_H - 64f,
         type.label(24f, 0x73FFFFFF, tracking = 0.08f),
@@ -693,7 +693,7 @@ private fun drawRuns(
 }
 
 /**
- * The BitChord mark, baseline-aligned with the word beside it.
+ * The Pollinate mark, baseline-aligned with the word beside it.
  *
  * The same vector the app draws everywhere, tinted and given bounds rather than
  * rasterised to a PNG first — a vector drawable renders into an ordinary canvas

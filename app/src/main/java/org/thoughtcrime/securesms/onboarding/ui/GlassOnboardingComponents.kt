@@ -44,7 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.onboarding.BitChordGlassMeshBackground
+import com.music.bitchord.ui.onboarding.PollinateGlassMeshBackground
 
 @Composable
 internal fun GlassOnboardingScaffold(
@@ -61,7 +61,7 @@ internal fun GlassOnboardingScaffold(
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
         contentAlignment = Alignment.TopCenter,
     ) {
-        BitChordGlassMeshBackground(
+        PollinateGlassMeshBackground(
             pageKey = pageKey,
             useNotificationsPalette = useNotificationsPalette,
         )

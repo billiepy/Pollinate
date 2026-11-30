@@ -452,8 +452,8 @@ internal fun NewMessageSheet(
                         modifier = Modifier.padding(horizontal = PAGE_GUTTER + 4.dp, vertical = 6.dp),
                     )
                     listOf(
-                        "https://bitchord.community/vinyl-masters",
-                        "https://bitchord.community/ambient-crate",
+                        "https://pollinate.community/vinyl-masters",
+                        "https://pollinate.community/ambient-crate",
                     ).forEach { sample ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -532,7 +532,7 @@ internal fun NewMessageSheet(
                             .padding(horizontal = PAGE_GUTTER, vertical = 20.dp),
                     ) {
                         QrCode(
-                            content = "bitchord://id/${chatSettings.myAccountId}",
+                            content = "pollinate://id/${chatSettings.myAccountId}",
                             size = 180.dp,
                         )
                         Spacer(Modifier.height(16.dp))

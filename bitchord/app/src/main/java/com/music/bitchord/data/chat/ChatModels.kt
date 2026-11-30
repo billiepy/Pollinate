@@ -168,7 +168,7 @@ data class Conversation(
     val participants: List<String> = emptyList(),
     val admins: List<String> = emptyList(),
     val isCommunity: Boolean = false,
-    val communityUrl: String? = if (isCommunity) "https://bitchord.community/$id" else null,
+    val communityUrl: String? = if (isCommunity) "https://pollinate.community/$id" else null,
     val isMessageRequest: Boolean = false,
     val isBlocked: Boolean = false,
     val disappearingMode: DisappearingMode = DisappearingMode.OFF,
@@ -639,7 +639,7 @@ object DummyChatStore {
             isCommunity = true,
             participants = listOf("Elena Rostova", "Aria Patel", "Devon Brooks"),
             admins = listOf("Elena Rostova"),
-            communityUrl = "https://bitchord.community/lossless-heads",
+            communityUrl = "https://pollinate.community/lossless-heads",
         ),
         Conversation(
             id = "studio",
@@ -1031,7 +1031,7 @@ interface ChatMediaBridge {
 
 /**
  * Global chat backend binding so host apps (e.g. Session) can swap in a real
- * [ChatRepository] without altering BitChord's UI or ViewModels.
+ * [ChatRepository] without altering Pollinate's UI or ViewModels.
  */
 object ChatBackend {
     @Volatile
@@ -1545,7 +1545,7 @@ class FakeChatRepository : ChatRepository {
     }
 
     override suspend fun joinCommunity(url: String): String {
-        val cleaned = url.trim().ifEmpty { "https://bitchord.community/ambient" }
+        val cleaned = url.trim().ifEmpty { "https://pollinate.community/ambient" }
         val slug = cleaned.substringAfterLast('/').substringBefore('?').ifBlank { "community" }
         val id = "comm_${DummyChatStore.nextIdCounter++}"
         val conversation = Conversation(

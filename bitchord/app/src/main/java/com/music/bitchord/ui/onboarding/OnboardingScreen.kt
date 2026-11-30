@@ -77,7 +77,7 @@ import com.music.bitchord.data.chat.DummyChatStore
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.ui.components.BrandLogo
-import com.music.bitchord.ui.icons.BitChordIcons
+import com.music.bitchord.ui.icons.PollinateIcons
 import com.music.bitchord.ui.icons.SfIcons
 import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
 import com.music.bitchord.ui.player.MeshGradientBackground
@@ -90,7 +90,7 @@ import org.jetbrains.compose.resources.painterResource
  * Single one-time onboarding flow:
  * 1. Welcome: Create account or I have an account
  * 2. Recovery password (when "I have an account" is picked)
- * 3. Display name (asked ONCE across BitChord)
+ * 3. Display name (asked ONCE across Pollinate)
  * 4. Notifications: Instant vs Standard (stored in AppSettings)
  */
 @Suppress("UNUSED_PARAMETER")
@@ -601,7 +601,7 @@ private fun BackButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = BitChordIcons.ChevronRight,
+            imageVector = PollinateIcons.ChevronRight,
             contentDescription = stringResource(R.string.onboarding_back),
             tint = Color.White,
             modifier = Modifier
@@ -624,7 +624,7 @@ private val NotificationsPalettes = listOf(
 )
 
 @Composable
-fun BitChordGlassMeshBackground(
+fun PollinateGlassMeshBackground(
     pageKey: Any,
     useNotificationsPalette: Boolean = false,
 ) {
@@ -652,7 +652,7 @@ fun BitChordGlassMeshBackground(
 }
 
 @Composable
-fun BitChordLogoMark(modifier: Modifier = Modifier) {
+fun PollinateLogoMark(modifier: Modifier = Modifier) {
     BrandLogo(
         tint = Color.White,
         modifier = modifier,

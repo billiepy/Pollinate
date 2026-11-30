@@ -30,12 +30,12 @@
 
 #include "iso_packet_policy.h"
 
-using bitchord::usb::IsoPacketView;
-using bitchord::usb::packetCompleted;
-using bitchord::usb::packetMusicBytes;
-using bitchord::usb::packetShort;
-using bitchord::usb::packetUnsentLength;
-using bitchord::usb::packetUnsentOffset;
+using pollinate::usb::IsoPacketView;
+using pollinate::usb::packetCompleted;
+using pollinate::usb::packetMusicBytes;
+using pollinate::usb::packetShort;
+using pollinate::usb::packetUnsentLength;
+using pollinate::usb::packetUnsentOffset;
 
 #include <algorithm>
 #include <chrono>

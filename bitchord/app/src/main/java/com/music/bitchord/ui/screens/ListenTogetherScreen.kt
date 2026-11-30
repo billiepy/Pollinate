@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Listen Together screen backed by Session (`LT1` / `JAM1`), keeping BitChord's
+ * Listen Together screen backed by Session (`LT1` / `JAM1`), keeping Pollinate's
  * original landing ("Create a party", "Join existing") and active party layout.
  */
 @OptIn(ExperimentalMaterial3Api::class)

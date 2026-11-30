@@ -70,7 +70,7 @@ internal fun MessageNotificationsScreen(
         Spacer(Modifier.height(20.dp))
         GlassOnboardingTitle("Notifications")
         Spacer(Modifier.height(12.dp))
-        GlassOnboardingSubtitle("Choose how BitChord checks for new messages.")
+        GlassOnboardingSubtitle("Choose how Pollinate checks for new messages.")
 
         Spacer(Modifier.weight(1f))
 

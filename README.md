@@ -1,6 +1,6 @@
 # Pollinate
 
-**Pollinate** is an Android music player and end-to-end encrypted messenger combining **BitChord**'s audio engine, Automix, and player UI with **Session**'s decentralized onion-routed messaging and **Listen Together** jams.
+**Pollinate** is an Android music player and end-to-end encrypted messenger combining **Pollinate**'s audio engine, Automix, and player UI with **Session**'s decentralized onion-routed messaging and **Listen Together** jams.
 
 ## Features
 

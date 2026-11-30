@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 
 /**
- * Launcher icon selector. In the merged Session + BitChord app, Session's own
+ * Launcher icon selector. In the merged Session + Pollinate app, Session's own
  * launcher aliases own the home-screen icon, so lookups and changes degrade
- * safely to [Default] when BitChord's aliases are absent.
+ * safely to [Default] when Pollinate's aliases are absent.
  */
 enum class AppIcon(val alias: String, val iconRes: Int, val labelRes: Int, val previewRes: Int? = null) {
     Default("LauncherDefault", R.drawable.ic_brand_logo, R.string.app_icon_default),

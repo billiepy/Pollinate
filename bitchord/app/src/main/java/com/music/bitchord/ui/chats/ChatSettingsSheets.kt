@@ -855,7 +855,7 @@ fun ChatSettingsSubSheet(
                     SettingsGroup(topSpacing = 0.dp) {
                         SettingsRow(icon = SfIcons.Info, title = "Version", value = appVersion)
                         RowDivider()
-                        SettingsRow(icon = SfIcons.Help, title = "FAQ & Support", value = "bitchord.in")
+                        SettingsRow(icon = SfIcons.Help, title = "FAQ & Support", value = "pollinate.in")
                         RowDivider()
                         SettingsRow(
                             icon = SfIcons.Notes,

@@ -609,7 +609,7 @@ internal fun ChatDetailsSheet(
                         title = "Copy URL",
                         value = conversation.communityUrl?.removePrefix("https://"),
                         onClick = {
-                            val url = conversation.communityUrl ?: "https://bitchord.community/${conversation.id}"
+                            val url = conversation.communityUrl ?: "https://pollinate.community/${conversation.id}"
                             clipboard.setText(AnnotatedString(url))
                             feedbackLabel = "Copied community URL"
                         },

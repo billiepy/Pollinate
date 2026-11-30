@@ -48,7 +48,7 @@ object AutomixModels {
      * disk they keep the plain names.
      */
     private const val FALLBACK_RELEASE_URL =
-        "https://github.com/kushagrasinghx/BitChord/releases/latest/download/model_"
+        "https://github.com/billiepy/Pollinate/releases/latest/download/model_"
 
     private val RELEASE_URL: String
         get() = AppBrand.UPDATE_REPO.trim().takeIf { it.isNotEmpty() }

@@ -38,7 +38,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.music.bitchord.ui.onboarding.BitChordLogoMark
+import com.music.bitchord.ui.onboarding.PollinateLogoMark
 import network.loki.messenger.R
 import org.thoughtcrime.securesms.onboarding.OnboardingBackPressAlertDialog
 import org.thoughtcrime.securesms.onboarding.ui.GlassOnboardingBackButton
@@ -90,7 +90,7 @@ internal fun PickDisplayName(
         ) {
             Column {
                 Spacer(Modifier.height(20.dp))
-                BitChordLogoMark(
+                PollinateLogoMark(
                     modifier = Modifier.size(width = 44.dp, height = 28.dp),
                 )
             }

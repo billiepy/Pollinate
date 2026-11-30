@@ -165,7 +165,7 @@
     <string name="widget_previous">Precedente</string>
     <string name="widget_artwork">Copertina album</string>
     <string name="widget_nothing_played">Nulla ancora riprodotto</string>
-    <string name="widget_open_bitchord">Apri Pollinate</string>
+    <string name="widget_open_pollinate">Apri Pollinate</string>
     <string name="widget_preview_title">Titolo brano</string>
     <string name="widget_preview_artist">Artista</string>
     <string name="widget_pill_label">In riproduzione 4×1</string>
@@ -380,7 +380,7 @@
     <string name="starting">Avvio</string>
     <string name="start_radio">Avvia radio</string>
     <string name="radio_started">Radio %1$s avviata</string>
-    <string name="saved_to_bitchord_folder">Salvato in Musica/Pollinate</string>
+    <string name="saved_to_pollinate_folder">Salvato in Musica/Pollinate</string>
     <string name="nothing_downloading">Nessun download in corso</string>
     <string name="nothing_to_explore">Niente da esplorare al momento</string>
     <string name="no_youtube_music_results">Nessun risultato da YouTube Music</string>
@@ -732,7 +732,7 @@
     </plurals>
     <string name="no_local_albums">Niente qui appartiene ancora a un album o playlist. Scarica un album o una playlist completa e apparirà qui.</string>
     <string name="play_your_replay">Riproduci il tuo Replay</string>
-    <string name="counted_on_device_with_bitchord">Conteggiato su questo dispositivo con Pollinate</string>
+    <string name="counted_on_device_with_pollinate">Conteggiato su questo dispositivo con Pollinate</string>
     <string name="this_month">Questo mese</string>
     <string name="this_year">Quest\'anno</string>
     <string name="all_time">Sempre</string>
@@ -1503,7 +1503,7 @@
     <string name="replay_year_open">Apri il tuo Replay %1$s</string>
     <string name="replay_year_building">Stiamo preparando il tuo anno…</string>
     <string name="replay_year_opener_start">Il tuo</string>
-    <string name="replay_year_opener_end">su BitChord</string>
+    <string name="replay_year_opener_end">su Pollinate</string>
     <string name="replay_year_opener_detail">Ripercorriamo quello che hai ascoltato.</string>
     <string name="replay_year_minutes_start">Quest’anno hai ascoltato per</string>
     <plurals name="replay_year_minutes_word">

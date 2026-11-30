@@ -24,7 +24,7 @@ data class ReceivedJamInvite(
 )
 
 /**
- * Current Session-backed Listen Together jam state observed by BitChord's UI.
+ * Current Session-backed Listen Together jam state observed by Pollinate's UI.
  */
 @Immutable
 data class SessionJamState(
@@ -87,7 +87,7 @@ data class SessionJamState(
 }
 
 /**
- * Snapshot of BitChord's active song and play state for chat cards & jam invites.
+ * Snapshot of Pollinate's active song and play state for chat cards & jam invites.
  */
 @Immutable
 data class SessionPlaybackSnapshot(
@@ -100,7 +100,7 @@ data class SessionPlaybackSnapshot(
 )
 
 /**
- * Bridge connecting BitChord's single [PlaybackService] ExoPlayer to Session's
+ * Bridge connecting Pollinate's single [PlaybackService] ExoPlayer to Session's
  * [ListenTogetherManager] without creating a second ExoPlayer or circular module deps.
  */
 object SessionJamBridge {

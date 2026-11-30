@@ -187,7 +187,7 @@ import javax.inject.Singleton
 import kotlin.math.max
 
 /**
- * Host implementation of BitChord's [ChatRepository] backed by Session's existing databases,
+ * Host implementation of Pollinate's [ChatRepository] backed by Session's existing databases,
  * repositories, ConfigFactory, and [MessageSender] for real 1:1 text messaging.
  *
  * Non-1:1 features (media attachments, reactions, groups, communities, disappearing timers,
@@ -3091,9 +3091,9 @@ class SessionChatRepository @Inject constructor(
     companion object {
         private const val TAG = "SessionChatRepository"
         private const val MESSAGE_HEADER_GAP_MS = 5 * 60 * 1000L
-        private const val PREFS_STARRED = "bitchord_starred_messages"
+        private const val PREFS_STARRED = "pollinate_starred_messages"
         private const val KEY_STARRED_IDS = "starred_ids"
-        private const val PREFS_WALLPAPER = "bitchord_chat_wallpapers"
+        private const val PREFS_WALLPAPER = "pollinate_chat_wallpapers"
         private val MENTION_HEX_REGEX = Regex("@([0-9a-fA-F]{66})")
 
         /**

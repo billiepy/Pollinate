@@ -118,7 +118,7 @@ private data class BlobSpec(
 )
 
 private fun buildBlobSpec(seed: String): BlobSpec {
-    val rng = SeededRng(seed.ifBlank { "BitChord" })
+    val rng = SeededRng(seed.ifBlank { "Pollinate" })
     val palette = BlobPalettes[rng.nextInt(BlobPalettes.size)]
     val lobes = 6 + rng.nextInt(4) // 6..9 lobes
     val radii = List(lobes) { rng.nextRange(0.76f, 1.0f) }

@@ -94,7 +94,7 @@ object MessageEditProtocol {
  * Persists edited message markers (`"sms:<id>"` / `"mms:<id>"`) without altering Session's DB schema.
  */
 object EditedMessageStore {
-    private const val PREFS_NAME = "bitchord_edited_messages"
+    private const val PREFS_NAME = "pollinate_edited_messages"
     private const val KEY_IDS = "edited_ids"
     private val lock = Any()
 

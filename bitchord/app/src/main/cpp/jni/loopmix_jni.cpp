@@ -10,9 +10,9 @@
 
 #include "loopmix/loop_mix_renderer.h"
 
-using bitchord::loopmix::Deck;
-using bitchord::loopmix::Envelope;
-using bitchord::loopmix::Renderer;
+using pollinate::loopmix::Deck;
+using pollinate::loopmix::Envelope;
+using pollinate::loopmix::Renderer;
 
 namespace {
 
