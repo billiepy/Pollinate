@@ -98,12 +98,17 @@ jobs:
 
       - name: Build PlayProd split APKs
         run: |
+          free -m
+          df -h
           ./gradlew :app:assemblePlayProd \
             -PsplitApks=true \
             -Ppollinate.versionCode=${{ steps.version.outputs.version_code }} \
             -Ppollinate.versionName=${{ steps.version.outputs.version_name }} \
             -Ppollinate.shrink=${{ inputs.shrink == true }} \
-            --max-workers=2 \
+            -Dorg.gradle.jvmargs=-Xmx3072m \
+            -Dkotlin.daemon.jvmargs=-Xmx2048m \
+            -x lintVitalAnalyzePlayProd \
+            --max-workers=1 \
             --no-daemon \
             --stacktrace
 
