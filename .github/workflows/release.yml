@@ -30,13 +30,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
       - name: Install exact NDK and build-tools
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install \
+          SDK_MANAGER="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          if [ -z "$SDK_MANAGER" ]; then
+            echo "::error::sdkmanager not found under ANDROID_HOME=$ANDROID_HOME"
+            exit 1
+          fi
+          yes | "$SDK_MANAGER" --licenses >/dev/null || true
+          "$SDK_MANAGER" --install \
+            "platform-tools" \
             "ndk;27.0.12077973" \
             "platforms;android-37" \
             "build-tools;36.0.0"
