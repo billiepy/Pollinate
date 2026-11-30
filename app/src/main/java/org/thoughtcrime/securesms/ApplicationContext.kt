@@ -104,7 +104,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
     lateinit var attachmentSecretProvider: AttachmentSecretProvider
 
     @Inject
-    lateinit var sessionChatRepository: Lazy<org.thoughtcrime.securesms.bitchord.SessionChatRepository>
+    lateinit var sessionChatRepository: Lazy<org.thoughtcrime.securesms.pollinate.SessionChatRepository>
 
     @Inject
     lateinit var audioPlaybackManager: Lazy<org.thoughtcrime.securesms.audio.AudioPlaybackManager>
@@ -143,10 +143,10 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
         initializeSecurityProvider()
         initializeLogging()
         initializeCrashHandling()
-        com.music.bitchord.PollinateInit.onCreate(this)
+        app.pollinate.PollinateInit.onCreate(this)
         org.thoughtcrime.securesms.listentogether.ListenTogetherManager.init(this)
-        com.music.bitchord.data.chat.ChatBackend.repository = sessionChatRepository.get()
-        com.music.bitchord.data.chat.ChatBackend.settingsNavigator = object : com.music.bitchord.data.chat.SessionSettingsNavigator {
+        app.pollinate.data.chat.ChatBackend.repository = sessionChatRepository.get()
+        app.pollinate.data.chat.ChatBackend.settingsNavigator = object : app.pollinate.data.chat.SessionSettingsNavigator {
             private fun launch(ctx: android.content.Context, cls: Class<*>) {
                 val intent = Intent(ctx, cls).apply {
                     if (ctx !is android.app.Activity) {
@@ -183,16 +183,16 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
             override fun openHelp(context: android.content.Context) =
                 launch(context, org.thoughtcrime.securesms.preferences.HelpSettingsActivity::class.java)
         }
-        com.music.bitchord.data.chat.ChatBackend.mediaBridge = object : com.music.bitchord.data.chat.ChatMediaBridge {
+        app.pollinate.data.chat.ChatBackend.mediaBridge = object : app.pollinate.data.chat.ChatMediaBridge {
             private val playbackScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Default + SupervisorJob())
             private val messageIdAliases = java.util.concurrent.ConcurrentHashMap<org.thoughtcrime.securesms.database.model.MessageId, String>()
-            private val playbackSnapshotFlow: StateFlow<com.music.bitchord.data.chat.AudioPlaybackSnapshot> by lazy {
+            private val playbackSnapshotFlow: StateFlow<app.pollinate.data.chat.AudioPlaybackSnapshot> by lazy {
                 audioPlaybackManager.get().playbackState.map { st ->
                     when (st) {
                         is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Idle ->
-                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
+                            app.pollinate.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
                         is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Playing ->
-                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                            app.pollinate.data.chat.AudioPlaybackSnapshot(
                                 activeMessageId = messageIdAliases[st.playable.messageId]
                                     ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
                                 uri = st.playable.uri.toString(),
@@ -202,7 +202,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                                 speed = st.playbackSpeed,
                             )
                         is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Paused ->
-                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                            app.pollinate.data.chat.AudioPlaybackSnapshot(
                                 activeMessageId = messageIdAliases[st.playable.messageId]
                                     ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
                                 uri = st.playable.uri.toString(),
@@ -212,7 +212,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                                 speed = st.playbackSpeed,
                             )
                         is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Loading ->
-                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(
+                            app.pollinate.data.chat.AudioPlaybackSnapshot(
                                 activeMessageId = messageIdAliases[st.playable.messageId]
                                     ?: if (st.playable.messageId.mms) "mms:${st.playable.messageId.id}" else "sms:${st.playable.messageId.id}",
                                 uri = st.playable.uri.toString(),
@@ -222,12 +222,12 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                                 speed = st.playbackSpeed,
                             )
                         is org.thoughtcrime.securesms.audio.model.AudioPlaybackState.Active.Error ->
-                            com.music.bitchord.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
+                            app.pollinate.data.chat.AudioPlaybackSnapshot(speed = st.playbackSpeed)
                     }
                 }.stateIn(
                     playbackScope,
                     SharingStarted.Eagerly,
-                    com.music.bitchord.data.chat.AudioPlaybackSnapshot(),
+                    app.pollinate.data.chat.AudioPlaybackSnapshot(),
                 )
             }
 
@@ -248,11 +248,11 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
             override fun startVoiceRecording(
                 scope: kotlinx.coroutines.CoroutineScope,
                 context: android.content.Context,
-            ): com.music.bitchord.data.chat.VoiceRecordingSession? {
+            ): app.pollinate.data.chat.VoiceRecordingSession? {
                 return runCatching {
                     val startMs = System.currentTimeMillis()
                     val handle = org.thoughtcrime.securesms.audio.recordAudio(scope, context)
-                    object : com.music.bitchord.data.chat.VoiceRecordingSession {
+                    object : app.pollinate.data.chat.VoiceRecordingSession {
                         override suspend fun stopAndGetUri(): Triple<String, Long, Long>? {
                             val elapsed = System.currentTimeMillis() - startMs
                             if (!org.thoughtcrime.securesms.util.MediaUtil.voiceMessageMeetsMinimumDuration(elapsed)) {
@@ -276,7 +276,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                 }.getOrNull()
             }
 
-            override fun observeAudioPlayback(): StateFlow<com.music.bitchord.data.chat.AudioPlaybackSnapshot> =
+            override fun observeAudioPlayback(): StateFlow<app.pollinate.data.chat.AudioPlaybackSnapshot> =
                 playbackSnapshotFlow
 
             override fun toggleVoicePlayback(
@@ -316,7 +316,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                 audioPlaybackManager.get().setPlaybackSpeed(speed)
             }
 
-            override suspend fun fetchLinkPreview(url: String): com.music.bitchord.data.chat.EmbeddedLinkPreview? {
+            override suspend fun fetchLinkPreview(url: String): app.pollinate.data.chat.EmbeddedLinkPreview? {
                 if (!textSecurePreferences.get().isLinkPreviewsEnabled()) return null
                 return withContext(Dispatchers.Main) {
                     suspendCancellableCoroutine { cont ->
@@ -324,7 +324,7 @@ class ApplicationContext : Application(), DefaultLifecycleObserver, Configuratio
                         val req = repo.getLinkPreview(this@ApplicationContext, url) { lp ->
                             if (cont.isActive) {
                                 val mapped = lp?.let {
-                                    com.music.bitchord.data.chat.EmbeddedLinkPreview(
+                                    app.pollinate.data.chat.EmbeddedLinkPreview(
                                         url = it.url,
                                         title = it.title,
                                         description = "",

@@ -215,8 +215,8 @@ class ReceivedMessageProcessor @Inject constructor(
                     }
                     return
                 }
-                if (body != null && body.startsWith(org.thoughtcrime.securesms.bitchord.MessageEditProtocol.PREFIX_EDIT1)) {
-                    org.thoughtcrime.securesms.bitchord.MessageEditHandler.onEditReceived(
+                if (body != null && body.startsWith(org.thoughtcrime.securesms.pollinate.MessageEditProtocol.PREFIX_EDIT1)) {
+                    org.thoughtcrime.securesms.pollinate.MessageEditHandler.onEditReceived(
                         context = this@ReceivedMessageProcessor.context,
                         threadAddress = threadAddress,
                         sender = message.sender,

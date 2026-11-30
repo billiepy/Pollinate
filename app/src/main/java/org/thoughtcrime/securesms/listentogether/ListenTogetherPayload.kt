@@ -1,7 +1,7 @@
 package org.thoughtcrime.securesms.listentogether
 
-import com.music.bitchord.data.listentogether.PartyMember
-import com.music.bitchord.data.listentogether.PartyQueue
+import app.pollinate.data.listentogether.PartyMember
+import app.pollinate.data.listentogether.PartyQueue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -439,7 +439,7 @@ data class ListenTogetherPayload(
         fun isHiddenControlMessage(body: String?): Boolean {
             if (body == null) return false
             return body.startsWith(PREFIX_LT1) ||
-                body.startsWith(org.thoughtcrime.securesms.bitchord.MessageEditProtocol.PREFIX_EDIT1)
+                body.startsWith(org.thoughtcrime.securesms.pollinate.MessageEditProtocol.PREFIX_EDIT1)
         }
 
         fun formatFriendlyMessagePreview(body: String?): String? {

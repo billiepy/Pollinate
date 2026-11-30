@@ -53,6 +53,6 @@ class CoilModule {
                 add(BitmapFactoryDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
             }
-        return com.music.bitchord.PollinateInit.configureCoil(builder, context).build()
+        return app.pollinate.PollinateInit.configureCoil(builder, context).build()
     }
 }

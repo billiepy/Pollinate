@@ -36,6 +36,6 @@ if (libSessionUtilProjectPath.isNotBlank()) {
 
 include(":app")
 include(":content-descriptions") // ONLY AccessibilityID strings (non-translated) used to identify UI elements in automated testing
-include(":bitchord:shared")
-include(":bitchord:sharedUi")
-include(":bitchord:app")
+include(":pollinate-core:shared")
+include(":pollinate-core:sharedUi")
+include(":pollinate-core:app")

@@ -1,8 +1,8 @@
 package org.thoughtcrime.securesms.listentogether
 
-import com.music.bitchord.data.listentogether.PartyMember
-import com.music.bitchord.data.listentogether.PartyQueue
-import com.music.bitchord.data.listentogether.PartyTrack
+import app.pollinate.data.listentogether.PartyMember
+import app.pollinate.data.listentogether.PartyQueue
+import app.pollinate.data.listentogether.PartyTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

@@ -43,8 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.music.bitchord.ui.icons.SfIcons
-import com.music.bitchord.ui.onboarding.PollinateGlassMeshBackground
+import app.pollinate.ui.icons.SfIcons
+import app.pollinate.ui.onboarding.PollinateGlassMeshBackground
 
 @Composable
 internal fun GlassOnboardingScaffold(

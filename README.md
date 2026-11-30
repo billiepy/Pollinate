@@ -38,7 +38,7 @@
 
 ### Running Unit Tests
 ```bash
-./gradlew :bitchord:app:testDebugUnitTest --max-workers=1
+./gradlew :pollinate-core:app:testDebugUnitTest --max-workers=1
 ./gradlew :app:testPlayDebugUnitTest --max-workers=1
 ```
 

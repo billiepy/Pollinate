@@ -415,8 +415,8 @@ android {
 
 dependencies {
     implementation(project(":content-descriptions"))
-    implementation(project(":bitchord:app"))
-    implementation(files("../bitchord/app/libs/onnxruntime-android-1.28.0-automix.aar"))
+    implementation(project(":pollinate-core:app"))
+    implementation(files("../pollinate-core/app/libs/onnxruntime-android-1.28.0-automix.aar"))
 
     ksp(libs.androidx.hilt.compiler)
     ksp(libs.dagger.hilt.compiler)

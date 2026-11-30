@@ -32,7 +32,7 @@ class HomeActivity : ScreenLockActionBarActivity() {
         super.onCreate(savedInstanceState, ready)
         if (isFinishing || loginStateRepository.peekLoginState() == null) return
 
-        val target = Intent(this, com.music.bitchord.MainActivity::class.java).apply {
+        val target = Intent(this, app.pollinate.MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             intent?.let { src ->
                 action = src.action
