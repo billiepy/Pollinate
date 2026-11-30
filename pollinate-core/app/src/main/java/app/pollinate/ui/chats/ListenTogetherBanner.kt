@@ -40,11 +40,15 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 @Composable
 fun rememberListeningWithPeer(): String? {
     val jam by SessionJamBridge.state.collectAsStateWithLifecycle()
-    return if (jam.active) jam.peerName?.takeIf { it.isNotBlank() } else null
+    return if (jam.active) {
+        jam.peerName?.takeIf { it.isNotBlank() } ?: if (jam.hostLeft) "Host" else null
+    } else {
+        null
+    }
 }
 
 /**
- * Compact opaque-glass banner on the Now Playing screen: "Listening with <name>" with an End jam button.
+ * Compact opaque-glass banner on the Now Playing screen: "Listening with <name>" with an End jam / Leave button.
  */
 @OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
@@ -53,7 +57,15 @@ fun NowPlayingListeningWithBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val peerName = rememberListeningWithPeer() ?: return
+    val jam by SessionJamBridge.state.collectAsStateWithLifecycle()
+    if (!jam.active) return
+    val peerName = jam.peerName?.takeIf { it.isNotBlank() } ?: "Host"
+    val statusText = when {
+        jam.hostLeft -> "Host left"
+        jam.waitingForNextTrack -> "Next track…"
+        else -> "Listening with $peerName"
+    }
+    val actionText = if (jam.hostLeft || !jam.isHost) "Leave" else "End jam"
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val dark = MaterialTheme.colorScheme.surface.luminance() <= 0.5f
     val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
@@ -90,7 +102,7 @@ fun NowPlayingListeningWithBanner(
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = "Listening with $peerName",
+            text = statusText,
             color = contentColor,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -100,7 +112,7 @@ fun NowPlayingListeningWithBanner(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "End jam",
+            text = actionText,
             color = Color.White,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,

@@ -27,6 +27,7 @@ data class ListenTogetherPayload(
     val isPlaying: Boolean = false,
     val anchorMs: Long = 0L,
     val sentAtMs: Long = 0L,
+    val startAtMs: Long? = null,
     val type: String = "SYNC",
     val id: String? = null,
     val t1: Long? = null,
@@ -182,6 +183,12 @@ data class ListenTogetherPayload(
                     put("seq", seq)
                     put("sentAtMs", sentAtMs)
                 }
+                TYPE_NEXT_TRACK -> {
+                    id?.let { put("id", it) }
+                    put("seq", seq)
+                    put("trackId", trackId)
+                    put("sentAtMs", sentAtMs)
+                }
                 TYPE_TEST_REPORT -> {
                     put("seq", seq)
                     put("sentAtMs", sentAtMs)
@@ -215,6 +222,7 @@ data class ListenTogetherPayload(
                     put("isPlaying", isPlaying)
                     put("anchorMs", anchorMs)
                     put("sentAtMs", sentAtMs)
+                    startAtMs?.let { put("startAtMs", it) }
                 }
             }
         }
@@ -234,6 +242,7 @@ data class ListenTogetherPayload(
         const val TYPE_PARTY_STATE = "PARTY_STATE"
         const val TYPE_QUEUE_UPDATE = "QUEUE_UPDATE"
         const val TYPE_CONTROL_POLICY = "CONTROL_POLICY"
+        const val TYPE_NEXT_TRACK = "NEXT_TRACK"
         const val TYPE_TEST_END = "TEST_END"
         const val TYPE_TEST_REPORT = "TEST_REPORT"
 
@@ -329,6 +338,19 @@ data class ListenTogetherPayload(
             type = TYPE_QUEUE_UPDATE,
             id = jamId,
             queue = queue,
+        )
+
+        fun nextTrack(
+            jamId: String?,
+            trackId: String,
+            seq: Long = 0L,
+            sentAtMs: Long = 0L,
+        ): ListenTogetherPayload = ListenTogetherPayload(
+            seq = seq,
+            trackId = trackId,
+            sentAtMs = sentAtMs,
+            type = TYPE_NEXT_TRACK,
+            id = jamId,
         )
 
         fun partyState(
@@ -581,6 +603,14 @@ data class ListenTogetherPayload(
                         type = TYPE_END,
                         id = json.str("id")?.takeIf { it.isNotBlank() },
                     )
+                    TYPE_NEXT_TRACK -> ListenTogetherPayload(
+                        v = json.intVal("v") ?: 1,
+                        seq = json.longVal("seq") ?: 0L,
+                        trackId = json.str("trackId") ?: return null,
+                        sentAtMs = json.longVal("sentAtMs") ?: 0L,
+                        type = TYPE_NEXT_TRACK,
+                        id = json.str("id")?.takeIf { it.isNotBlank() },
+                    )
                     TYPE_TEST_END -> {
                         val counts = mutableMapOf<String, Int>()
                         json.objVal("sentCounts")?.forEach { (k, v) ->
@@ -629,6 +659,7 @@ data class ListenTogetherPayload(
                         isPlaying = json.boolVal("isPlaying") ?: return null,
                         anchorMs = json.longVal("anchorMs") ?: return null,
                         sentAtMs = json.longVal("sentAtMs") ?: return null,
+                        startAtMs = json.longVal("startAtMs"),
                         type = if (type.isNotEmpty()) type else if (json.boolVal("isPlaying") == true) "PLAY" else "PAUSE",
                     )
                 }

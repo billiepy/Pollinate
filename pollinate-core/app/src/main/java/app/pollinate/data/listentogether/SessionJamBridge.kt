@@ -43,6 +43,9 @@ data class SessionJamState(
     val members: List<PartyMember> = emptyList(),
     val queue: PartyQueue = PartyQueue(),
     val rttMs: Long? = null,
+    val hostLeft: Boolean = false,
+    val waitingForNextTrack: Boolean = false,
+    val announcedNextTrackId: String? = null,
 ) {
     val controlsLocked: Boolean
         get() = active && hostOnlyControl && !isHost
@@ -110,8 +113,11 @@ object SessionJamBridge {
         val isPlaying: Boolean
         val playWhenReady: Boolean
         val currentPositionMs: Long
+        val durationMs: Long
+            get() = 0L
         val playbackSpeed: Float
         val currentMediaId: String?
+        fun nextTrackInQueueId(): String? = null
         fun play()
         fun pause()
         fun seekTo(positionMs: Long)
@@ -137,6 +143,8 @@ object SessionJamBridge {
         fun onUserPause(positionMs: Long)
         fun onUserSeek(positionMs: Long)
         fun onUserTrack(mediaId: String, positionMs: Long)
+        fun onHostTrackEnded(nextMediaId: String) {}
+        fun onGuestTrackEnded() {}
         fun onLocalQueueChanged(items: List<PartyTrack>, index: Int) {}
         fun joinJam(conversationId: String, jamId: String, title: String, peerName: String)
         suspend fun createParty(conversationIds: List<String>, title: String, maxMembers: Int): Result<String> =
@@ -182,6 +190,9 @@ object SessionJamBridge {
 
     @Volatile
     var appContext: Context? = null
+
+    @Volatile
+    var onPrefetchNextTrack: ((String) -> Unit)? = null
 
     @Volatile
     private var attachedController: PlayerController? = null
@@ -285,6 +296,18 @@ object SessionJamBridge {
 
     fun onUserTrack(mediaId: String, positionMs: Long) {
         backend?.onUserTrack(mediaId, positionMs)
+    }
+
+    fun onHostTrackEnded(nextMediaId: String) {
+        backend?.onHostTrackEnded(nextMediaId)
+    }
+
+    fun onGuestTrackEnded() {
+        backend?.onGuestTrackEnded()
+    }
+
+    fun notifyPrefetchNextTrack(mediaId: String) {
+        onPrefetchNextTrack?.invoke(mediaId)
     }
 
     fun onLocalQueueChanged(items: List<PartyTrack>, index: Int) {

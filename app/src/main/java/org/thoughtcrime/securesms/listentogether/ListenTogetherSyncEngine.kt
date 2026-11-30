@@ -31,12 +31,19 @@ class ListenTogetherSyncEngine(
     private val onTestReportReceived: (ListenTogetherPayload.TestReport) -> Unit = {},
     private val getReceiverDeviceInfo: () -> Triple<String?, Boolean?, Boolean?> = { Triple(null, null, null) },
     private val onRemoteTrackChanged: (trackId: String) -> Unit = {},
+    private val isHost: () -> Boolean = { true },
+    private val getNextTrackId: () -> String? = { null },
+    private val onNextTrackAnnounced: (trackId: String) -> Unit = {},
+    private val onWaitingForNextTrack: (Boolean) -> Unit = {},
+    private val onHostTrackEnded: (nextTrackId: String) -> Unit = {},
 ) {
     interface PlayerAdapter {
         val isReady: Boolean
         val isPlaying: Boolean
         val playWhenReady: Boolean
         val currentPositionMs: Long
+        val durationMs: Long
+            get() = 0L
         val playbackSpeed: Float
         fun play()
         fun pause()
@@ -93,6 +100,9 @@ class ListenTogetherSyncEngine(
         const val RETRY_DELAY_MS = 1_000L
         const val HEARTBEAT_INTERVAL_MS = 10_000L
         const val PING_INTERVAL_MS = 15_000L
+        const val NEXT_TRACK_ANNOUNCE_LEAD_MS = 10_000L
+        const val TRACK_TRANSITION_DELAY_MS = 2_000L
+        const val TRACK_END_POLL_INTERVAL_MS = 250L
         private const val LONG_PAUSE_THRESHOLD_MS = 30_000L
     }
 
@@ -119,6 +129,10 @@ class ListenTogetherSyncEngine(
     private var unappliedRemoteEvent: PendingRemoteEvent? = null
     private var driftMonitorJob: Job? = null
     private var heartbeatJob: Job? = null
+    private var scheduledStartJob: Job? = null
+    private var trackEndMonitorJob: Job? = null
+    private var announcedTrackForCurrentId: String? = null
+    private var waitingForNextTrack: Boolean = false
 
     private val pingLock = Any()
     private val pingSeqNum = AtomicLong(0L)
@@ -281,9 +295,20 @@ class ListenTogetherSyncEngine(
 
     fun currentLatestState(): SyncState? = synchronized(stateLock) { latestState }
 
+    private fun setWaitingForNextTrack(waiting: Boolean) {
+        if (waitingForNextTrack != waiting) {
+            waitingForNextTrack = waiting
+            onWaitingForNextTrack(waiting)
+        }
+    }
+
     fun resetSyncState() {
         stopHeartbeat()
         cancelDriftMonitor()
+        scheduledStartJob?.cancel()
+        scheduledStartJob = null
+        announcedTrackForCurrentId = null
+        setWaitingForNextTrack(false)
         isHeartbeatOwner = false
         synchronized(sendLock) {
             pendingEvent = null
@@ -315,6 +340,8 @@ class ListenTogetherSyncEngine(
         if (this.player === player) {
             cancelDriftMonitor()
             stopHeartbeat()
+            scheduledStartJob?.cancel()
+            scheduledStartJob = null
             this.isPlayerReady = false
             this.player = null
         }
@@ -399,16 +426,135 @@ class ListenTogetherSyncEngine(
             while (isActive) {
                 delay(HEARTBEAT_INTERVAL_MS)
                 if (!isHeartbeatOwner) break
+                if (scheduledStartJob?.isActive == true) continue
                 val p = player ?: break
                 if (!p.isPlaying) break
+                if (p.durationMs > 0L && p.currentPositionMs >= p.durationMs) continue
                 sendEvent("HEARTBEAT", p.currentPositionMs, isPlaying = true)
             }
+        }
+        if (isHost()) {
+            startTrackEndMonitor()
         }
     }
 
     private fun stopHeartbeat() {
         heartbeatJob?.cancel()
         heartbeatJob = null
+        stopTrackEndMonitor()
+    }
+
+    private fun startTrackEndMonitor() {
+        trackEndMonitorJob?.cancel()
+        trackEndMonitorJob = scope.launch(mainDispatcher) {
+            while (isActive && isHeartbeatOwner && isHost()) {
+                val p = player ?: break
+                if (!p.isPlaying) break
+                val dur = p.durationMs
+                val curTrack = getTrackId()
+                if (dur > 0L) {
+                    val remaining = dur - p.currentPositionMs
+                    if (remaining <= NEXT_TRACK_ANNOUNCE_LEAD_MS && announcedTrackForCurrentId != curTrack) {
+                        val nextId = getNextTrackId()
+                        if (!nextId.isNullOrBlank()) {
+                            announcedTrackForCurrentId = curTrack
+                            val seq = nextSeq()
+                            val now = clockNowMs()
+                            scope.launch(ioDispatcher) {
+                                if (!canSend()) return@launch
+                                runCatching {
+                                    sendTransport(
+                                        ListenTogetherPayload.nextTrack(
+                                            jamId = null,
+                                            trackId = nextId,
+                                            seq = seq,
+                                            sentAtMs = now,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (remaining <= 0L) {
+                        val nextId = getNextTrackId()
+                        if (!nextId.isNullOrBlank()) {
+                            heartbeatJob?.cancel()
+                            heartbeatJob = null
+                            onHostTrackEnded(nextId)
+                            sendTrackWithStartAt(nextId, TRACK_TRANSITION_DELAY_MS)
+                        }
+                        break
+                    }
+                }
+                delay(TRACK_END_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopTrackEndMonitor() {
+        trackEndMonitorJob?.cancel()
+        trackEndMonitorJob = null
+    }
+
+    fun onGuestTrackEnded() {
+        if (isHost()) return
+        cancelDriftMonitor()
+        scheduledStartJob?.cancel()
+        scheduledStartJob = null
+        player?.pause()
+        setWaitingForNextTrack(true)
+    }
+
+    fun sendTrackWithStartAt(mediaId: String, startDelayMs: Long = TRACK_TRANSITION_DELAY_MS) {
+        val now = clockNowMs()
+        val startAt = now + startDelayMs
+        val seq = nextSeq(now)
+        val localId = getSenderId()
+        isHeartbeatOwner = true
+        announcedTrackForCurrentId = null
+        setWaitingForNextTrack(false)
+        cancelDriftMonitor()
+        scheduledStartJob?.cancel()
+        stopHeartbeat()
+        synchronized(stateLock) {
+            latestState = SyncState(sentAtMs = now, seq = seq, senderId = localId)
+            unappliedRemoteEvent = null
+        }
+        player?.let { p ->
+            p.pause()
+            p.seekTo(0L)
+            p.setPlaybackSpeed(1.0f)
+        }
+        if (canSend()) {
+            val payload = ListenTogetherPayload(
+                v = 1,
+                seq = seq,
+                trackId = mediaId,
+                positionMs = 0L,
+                isPlaying = true,
+                anchorMs = startAt,
+                sentAtMs = now,
+                startAtMs = startAt,
+                type = "TRACK",
+            )
+            scope.launch(ioDispatcher) {
+                runCatching {
+                    sendTransport(payload)
+                    synchronized(diagLock) {
+                        sentCounts["TRACK"] = (sentCounts["TRACK"] ?: 0) + 1
+                    }
+                    onLog("Sent TRACK | seq=$seq | track=$mediaId | startAtMs=$startAt")
+                }
+            }
+        }
+        scheduledStartJob = scope.launch(mainDispatcher) {
+            val waitMs = startAt - clockNowMs()
+            if (waitMs > 0L) delay(waitMs)
+            val p = player ?: return@launch
+            p.seekTo(0L)
+            p.play()
+            startHeartbeat()
+        }
     }
 
     private fun isStrictlyNewer(candidate: SyncState, current: SyncState?): Boolean {
@@ -686,6 +832,14 @@ class ListenTogetherSyncEngine(
                 handlePongReceived(payload)
                 return
             }
+            ListenTogetherPayload.TYPE_NEXT_TRACK -> {
+                if (!isHost() && payload.trackId.isNotBlank()) {
+                    scope.launch(mainDispatcher) {
+                        onNextTrackAnnounced(payload.trackId)
+                    }
+                }
+                return
+            }
             ListenTogetherPayload.TYPE_TEST_END -> {
                 val endKey = "$sender:${payload.seq}:${payload.sentAtMs}"
                 val isNew = synchronized(diagLock) {
@@ -869,10 +1023,33 @@ class ListenTogetherSyncEngine(
     ) {
         isHeartbeatOwner = false
         stopHeartbeat()
+        setWaitingForNextTrack(false)
+        scheduledStartJob?.cancel()
+        scheduledStartJob = null
 
         val now = clockNowMs()
+        val effectiveAnchor = payload.startAtMs ?: payload.anchorMs
+        if (payload.type == "TRACK" && payload.startAtMs != null && now < payload.startAtMs) {
+            val startAt = payload.startAtMs
+            val targetPos = payload.positionMs.coerceAtLeast(0L)
+            cancelDriftMonitor()
+            player.pause()
+            player.seekTo(targetPos)
+            player.setPlaybackSpeed(1.0f)
+            scheduledStartJob = scope.launch(mainDispatcher) {
+                val waitMs = startAt - clockNowMs()
+                if (waitMs > 0L) delay(waitMs)
+                if (payload.isPlaying) {
+                    player.seekTo(targetPos)
+                    player.play()
+                }
+            }
+            onLog("${timePrefix(timeStr)}Recv: TRACK | seq=${payload.seq} | scheduled startAtMs=$startAt (in ${startAt - now}ms)$metaSuffix")
+            return
+        }
+
         val targetPlayhead = if (payload.isPlaying) {
-            (payload.positionMs + (now - payload.anchorMs)).coerceAtLeast(0L)
+            (payload.positionMs + (now - effectiveAnchor)).coerceAtLeast(0L)
         } else {
             payload.positionMs.coerceAtLeast(0L)
         }

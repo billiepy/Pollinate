@@ -10,6 +10,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import app.pollinate.data.listentogether.ListenTogether
+import app.pollinate.data.listentogether.SessionJamBridge
 import app.pollinate.data.settings.AppSettings
 import app.pollinate.data.settings.MixBlend
 import app.pollinate.data.settings.MixDeck
@@ -993,7 +994,7 @@ class CrossfadeController(
         val step = if (AppSettings.mixViewOpen.value) IDLE_STEP_MS else PAUSED_MARKER_STEP_MS
         if (now - pausedMarkerAt < step) return
         pausedMarkerAt = now
-        if (versionSwapActive() || ListenTogether.state.value.inParty) return
+        if (versionSwapActive() || ListenTogether.state.value.inParty || SessionJamBridge.isJamActive) return
         if (!player.hasNextMediaItem() || player.repeatMode == Player.REPEAT_MODE_ONE) return
         // A queue restored paused is not prepared yet, so the player has no
         // duration until play: the runtime the item was queued with stands in,
@@ -1043,7 +1044,7 @@ class CrossfadeController(
         // but a request made a tick before the party started would otherwise
         // run to completion: a whole-track decode and two model passes, spent
         // on a transition that cannot happen.
-        if (ListenTogether.state.value.inParty) {
+        if (ListenTogether.state.value.inParty || SessionJamBridge.isJamActive) {
             // Left behind by the last pair planned before the party started.
             // The marker describes a transition that is no longer going to
             // happen, and the flag a mix that is no longer running; both would
@@ -3004,7 +3005,7 @@ class CrossfadeController(
         val player = active()
         val item = player.currentMediaItem
         val text = when {
-            !AppSettings.smartFadeEnabled.value || item == null || ListenTogether.state.value.inParty -> null
+            !AppSettings.smartFadeEnabled.value || item == null || ListenTogether.state.value.inParty || SessionJamBridge.isJamActive -> null
             else -> describeAutomix(player, item)
         }
         if (AppSettings.automixDetail.value != text) AppSettings.automixDetail.value = text
@@ -3881,7 +3882,7 @@ class CrossfadeController(
         if (player !== active() ||
             player.currentMediaItemIndex != easeItemIndex ||
             position < easeNextAtMs - 2 * easeStepMs ||
-            ListenTogether.state.value.inParty
+            ListenTogether.state.value.inParty || SessionJamBridge.isJamActive
         ) {
             endEase()
             return

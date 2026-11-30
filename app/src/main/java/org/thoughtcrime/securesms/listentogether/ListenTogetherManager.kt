@@ -104,6 +104,9 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
     private var maxMembers: Int = 5
     private var partyMembers: List<PartyMember> = emptyList()
     private var partyQueue: PartyQueue = PartyQueue()
+    @Volatile private var hostLeft: Boolean = false
+    @Volatile private var waitingForNextTrack: Boolean = false
+    @Volatile private var announcedNextTrackId: String? = null
     private val kickedJamIds = HashSet<String>()
     private val receivedInvitesMap = LinkedHashMap<String, ReceivedJamInvite>()
 
@@ -163,6 +166,7 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         override val isPlaying: Boolean get() = controller.isPlaying
         override val playWhenReady: Boolean get() = controller.playWhenReady
         override val currentPositionMs: Long get() = controller.currentPositionMs
+        override val durationMs: Long get() = controller.durationMs
         override val playbackSpeed: Float get() = controller.playbackSpeed
 
         override fun play() = controller.play()
@@ -223,10 +227,47 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         },
         onRemoteTrackChanged = { mediaId ->
             currentTrackId = mediaId
+            announcedNextTrackId = null
+            waitingForNextTrack = false
             publishJamState()
             SessionJamBridge.runWithPlayerOrQueue { controller ->
                 controller.loadTrack(
                     mediaId = mediaId,
+                    title = null,
+                    artist = null,
+                    durationMs = null,
+                    thumbUrl = null,
+                    autoPlay = false,
+                )
+            }
+        },
+        isHost = { isHostParty },
+        getNextTrackId = {
+            val curId = currentTrackId ?: playerController?.currentMediaId
+            val queueItems = partyQueue.items
+            val nextInPartyQueue = if (queueItems.isNotEmpty()) {
+                val curIdx = queueItems.indexOfFirst { it.videoId == curId }
+                if (curIdx >= 0) queueItems.getOrNull(curIdx + 1)?.videoId
+                else queueItems.getOrNull(partyQueue.index + 1)?.videoId ?: queueItems.firstOrNull()?.videoId
+            } else null
+            nextInPartyQueue ?: playerController?.nextTrackInQueueId()
+        },
+        onNextTrackAnnounced = { trackId ->
+            announcedNextTrackId = trackId
+            publishJamState()
+            SessionJamBridge.notifyPrefetchNextTrack(trackId)
+        },
+        onWaitingForNextTrack = { waiting ->
+            waitingForNextTrack = waiting
+            publishJamState()
+        },
+        onHostTrackEnded = { nextId ->
+            currentTrackId = nextId
+            announcedNextTrackId = null
+            publishJamState()
+            SessionJamBridge.runWithPlayerOrQueue { controller ->
+                controller.loadTrack(
+                    mediaId = nextId,
                     title = null,
                     artist = null,
                     durationMs = null,
@@ -321,6 +362,9 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
                 members = partyMembers,
                 queue = partyQueue,
                 rttMs = rtt,
+                hostLeft = hostLeft,
+                waitingForNextTrack = waitingForNextTrack,
+                announcedNextTrackId = announcedNextTrackId,
             )
         )
     }
@@ -744,6 +788,9 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
         maxMembers = 5
         partyMembers = emptyList()
         partyQueue = PartyQueue()
+        hostLeft = false
+        waitingForNextTrack = false
+        announcedNextTrackId = null
         SessionJamBridge.clearActivity()
         publishJamState()
     }
@@ -1136,11 +1183,27 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
 
     override fun onUserTrack(mediaId: String, positionMs: Long) {
         currentTrackId = mediaId
+        announcedNextTrackId = null
+        waitingForNextTrack = false
         if (!_jamActive.value) return
         if (hostOnlyControl && !isHostParty) return
         publishJamState()
         recordJamActivity()
         engine.onUserTrack(positionMs)
+    }
+
+    override fun onHostTrackEnded(nextMediaId: String) {
+        if (!_jamActive.value || !isHostParty) return
+        currentTrackId = nextMediaId
+        announcedNextTrackId = null
+        publishJamState()
+        recordJamActivity()
+        engine.sendTrackWithStartAt(nextMediaId, ListenTogetherSyncEngine.TRACK_TRANSITION_DELAY_MS)
+    }
+
+    override fun onGuestTrackEnded() {
+        if (!_jamActive.value || isHostParty) return
+        engine.onGuestTrackEnded()
     }
 
     override fun onPlaybackStateChanged(isPlaying: Boolean) {
@@ -1194,9 +1257,17 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             if (matchesJam && _jamActive.value) {
                 val leavingId = payload.targetMemberId ?: sender
                 val leaverName = partyMembers.firstOrNull { it.memberId == leavingId }?.displayName ?: sender.take(10)
+                val leavingIsHost = !isHostParty &&
+                    !hostAccountId.isNullOrBlank() &&
+                    leavingId.equals(hostAccountId, ignoreCase = true)
                 partyMembers = partyMembers.filterNot { it.memberId == leavingId }
                 synchronized(partyAddresses) { partyAddresses.remove(leavingId) }
                 SessionJamBridge.appendActivity(PartyActivity(action = "left", by = leaverName, atMs = now))
+                if (leavingIsHost) {
+                    hostLeft = true
+                    waitingForNextTrack = false
+                    engine.resetSyncState()
+                }
                 publishJamState()
                 if (isHostParty) {
                     broadcastPartyStateAsync()
@@ -1313,9 +1384,15 @@ object ListenTogetherManager : SessionJamBridge.JamBackend {
             val matchesJam = payload.id == null || activeJamId == null || payload.id == activeJamId
             if (matchesJam && _jamActive.value) {
                 val senderIsHost = hostAccountId.isNullOrBlank() || sender.equals(hostAccountId, ignoreCase = true)
-                if (senderIsHost || isHostParty) {
+                if (isHostParty) {
                     addLog("[$timeStr] Recv: END (jam=${payload.id})$metaSuffix")
                     clearJamLocalState()
+                } else if (senderIsHost) {
+                    addLog("[$timeStr] Recv: END from host (jam=${payload.id})$metaSuffix")
+                    hostLeft = true
+                    waitingForNextTrack = false
+                    engine.resetSyncState()
+                    publishJamState()
                 }
             }
             return

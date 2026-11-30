@@ -21,7 +21,7 @@ class ListenTogetherSyncTest {
 
     private class FakePlayer(
         private val nowElapsed: () -> Long,
-        private val durationMs: Long = 300_000L,
+        override val durationMs: Long = 300_000L,
         readyInitially: Boolean = true,
     ) : ListenTogetherSyncEngine.PlayerAdapter {
         var onIsPlayingChanged: ((Boolean) -> Unit)? = null
@@ -87,13 +87,19 @@ class ListenTogetherSyncTest {
         var clockOffsetMs: Long = 0L,
         var failWithClockOutOfSyncCount: Int = 0,
         private val transport: FakeTransport,
+        val isHost: Boolean = true,
+        durationMs: Long = 300_000L,
+        var currentTrackId: String = "track_test_123",
+        var nextTrackId: String? = null,
     ) {
         val logs = mutableListOf<String>()
         val sentPayloads = mutableListOf<ListenTogetherPayload>()
+        val announcedNextTracks = mutableListOf<String>()
+        var waitingForNextTrack: Boolean = false
         var resyncCalls = 0
         var onResync: (() -> Unit)? = null
 
-        val player = FakePlayer(nowElapsed = { scope.testScheduler.currentTime })
+        val player = FakePlayer(nowElapsed = { scope.testScheduler.currentTime }, durationMs = durationMs)
 
         val engine = ListenTogetherSyncEngine(
             scope = scope,
@@ -107,7 +113,7 @@ class ListenTogetherSyncTest {
                 true
             },
             getSenderId = { id },
-            getTrackId = { "track_test_123" },
+            getTrackId = { currentTrackId },
             canSend = { true },
             sendTransport = { payload ->
                 if (failWithClockOutOfSyncCount > 0) {
@@ -118,7 +124,21 @@ class ListenTogetherSyncTest {
                 transport.deliver(id, payload)
             },
             onLog = { line -> logs.add(line) },
+            onRemoteTrackChanged = { trackId ->
+                currentTrackId = trackId
+                player.seekTo(0L)
+                onRemoteTrackReady?.invoke()
+            },
+            isHost = { isHost },
+            getNextTrackId = { nextTrackId },
+            onNextTrackAnnounced = { trackId -> announcedNextTracks.add(trackId) },
+            onWaitingForNextTrack = { waiting -> waitingForNextTrack = waiting },
+            onHostTrackEnded = { nextId ->
+                currentTrackId = nextId
+                player.seekTo(0L)
+            },
         )
+        var onRemoteTrackReady: (() -> Unit)? = null
 
         init {
             player.onIsPlayingChanged = { playing -> engine.onPlaybackStateChanged(playing) }
@@ -755,5 +775,121 @@ class ListenTogetherSyncTest {
             engineA.detachPlayer(playerA)
             engineB.detachPlayer(playerB)
         }
+    }
+
+    @Test
+    fun `track end on both sides announces next track and starts at startAtMs`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = FakeTransport(
+            this,
+            Random(1),
+            forceNoDrop = true,
+            forceDelay35sOnPredicate = { _, _ -> false },
+        )
+        val host = PhoneHarness("A", this, dispatcher, transport = transport, isHost = true, durationMs = 30_000L, currentTrackId = "track_1", nextTrackId = "track_2")
+        val guest = PhoneHarness("B", this, dispatcher, transport = transport, isHost = false, durationMs = 30_000L, currentTrackId = "track_1")
+        guest.onRemoteTrackReady = { guest.engine.onPlayerReady() }
+        transport.peerA = host
+        transport.peerB = guest
+
+        host.tapPlay()
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertTrue("Guest should be playing track_1", guest.player.isPlaying)
+
+        // Advance to 21s (9s remaining -> inside 10s announcement window)
+        advanceTimeBy(17_000L)
+        runCurrent()
+        assertEquals(listOf("track_2"), guest.announcedNextTracks)
+
+        // Advance to 30s -> host hits track end, sends TRACK with startAtMs = now + 2000
+        advanceTimeBy(9_500L)
+        runCurrent()
+        assertEquals("track_2", host.currentTrackId)
+        val trackPayloads = host.sentPayloads.filter { it.type == "TRACK" }
+        assertTrue("Host should send TRACK at end of track", trackPayloads.isNotEmpty())
+        assertNotNull("TRACK must carry startAtMs", trackPayloads.last().startAtMs)
+
+        // Before startAtMs (+1000ms), both phones are prepared and paused
+        advanceTimeBy(1_000L)
+        runCurrent()
+        assertFalse("Host should wait until startAtMs", host.player.isPlaying)
+        assertEquals("track_2", guest.currentTrackId)
+        assertFalse("Guest should wait until startAtMs", guest.player.isPlaying)
+
+        // Past startAtMs (+1200ms more -> 2200ms after transition)
+        advanceTimeBy(1_200L)
+        runCurrent()
+        assertTrue("Host should start playing at startAtMs", host.player.isPlaying)
+        assertTrue("Guest should start playing at startAtMs", guest.player.isPlaying)
+        assertFalse(guest.waitingForNextTrack)
+
+        host.engine.detachPlayer(host.player)
+        guest.engine.detachPlayer(guest.player)
+    }
+
+    @Test
+    fun `late TRACK catches up to elapsed playhead after startAtMs`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = FakeTransport(
+            this,
+            Random(2),
+            forceNoDrop = true,
+            forceDelay35sOnPredicate = { _, _ -> false },
+        )
+        val host = PhoneHarness("A", this, dispatcher, transport = transport, isHost = true, durationMs = 20_000L, currentTrackId = "track_1", nextTrackId = "track_2")
+        val guest = PhoneHarness("B", this, dispatcher, transport = transport, isHost = false, durationMs = 20_000L, currentTrackId = "track_1")
+        guest.onRemoteTrackReady = { guest.engine.onPlayerReady() }
+        transport.peerA = host
+        transport.peerB = guest
+
+        // Guest finishes track_1 before TRACK arrives
+        guest.player.seekTo(20_000L)
+        guest.engine.onGuestTrackEnded()
+        assertTrue(guest.waitingForNextTrack)
+        assertFalse(guest.player.isPlaying)
+
+        // Host sends TRACK with startAtMs = now + 2000, but we deliver it 3500ms later (1500ms late)
+        host.engine.sendTrackWithStartAt("track_2", startDelayMs = 2_000L)
+        runCurrent()
+        val trackPayload = host.sentPayloads.last { it.type == "TRACK" }
+
+        advanceTimeBy(3_500L)
+        runCurrent()
+        // Deliver the late TRACK directly to guest
+        guest.engine.onEventReceived("A", trackPayload)
+        runCurrent()
+
+        assertFalse("Waiting state must clear on late TRACK", guest.waitingForNextTrack)
+        assertEquals("track_2", guest.currentTrackId)
+        assertTrue("Guest must play immediately on late TRACK", guest.player.isPlaying)
+        assertTrue(
+            "Guest must seek forward to catch up (~1500ms), was ${guest.player.currentPositionMs}",
+            guest.player.currentPositionMs in 1_000L..2_000L,
+        )
+
+        host.engine.detachPlayer(host.player)
+        guest.engine.detachPlayer(guest.player)
+    }
+
+    @Test
+    fun `missing TRACK leaves guest waiting silently without auto-advancing`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val transport = FakeTransport(this, Random(3), forceNoDrop = true)
+        val guest = PhoneHarness("B", this, dispatcher, transport = transport, isHost = false, durationMs = 20_000L, currentTrackId = "track_1")
+
+        guest.player.play()
+        guest.player.seekTo(20_000L)
+        guest.engine.onGuestTrackEnded()
+        runCurrent()
+
+        assertTrue("Guest must show waiting state", guest.waitingForNextTrack)
+        assertFalse("Guest must wait silently (paused)", guest.player.isPlaying)
+        assertEquals("Guest must never auto-advance on its own", "track_1", guest.currentTrackId)
+
+        // Only when jam ends (resetSyncState) does waiting state clear
+        guest.engine.resetSyncState()
+        assertFalse(guest.waitingForNextTrack)
+        guest.engine.detachPlayer(guest.player)
     }
 }

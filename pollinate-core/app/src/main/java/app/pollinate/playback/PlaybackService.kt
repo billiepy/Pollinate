@@ -867,10 +867,24 @@ class PlaybackService : MediaLibraryService() {
             get() = player?.playWhenReady == true
         override val currentPositionMs: Long
             get() = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        override val durationMs: Long
+            get() = player?.duration?.takeIf { it > 0L } ?: 0L
         override val playbackSpeed: Float
             get() = player?.playbackParameters?.speed ?: 1.0f
         override val currentMediaId: String?
             get() = player?.currentMediaItem?.mediaId
+
+        override fun nextTrackInQueueId(): String? {
+            val p = player ?: return null
+            val nextIdx = p.nextMediaItemIndex
+            if (nextIdx != C.INDEX_UNSET && nextIdx in 0 until p.mediaItemCount) {
+                return p.getMediaItemAt(nextIdx).mediaId
+            }
+            val fallbackIdx = p.currentMediaItemIndex + 1
+            return if (fallbackIdx in 0 until p.mediaItemCount) {
+                p.getMediaItemAt(fallbackIdx).mediaId
+            } else null
+        }
 
         override fun play() {
             player?.play()
@@ -1174,6 +1188,13 @@ class PlaybackService : MediaLibraryService() {
          * on the audio, which is what the media notification shows too.
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady &&
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                SessionJamBridge.isJamActive &&
+                !SessionJamBridge.state.value.isHost
+            ) {
+                SessionJamBridge.onGuestTrackEnded()
+            }
             // The audio controller may use an end-of-item hold to hand off late.
             if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 crossfade?.cancelAutoMixVisual()
@@ -1273,9 +1294,12 @@ class PlaybackService : MediaLibraryService() {
                 exoPlayer.isPlaying,
             )
             if (SessionJamBridge.isJamActive && !transitionedId.isNullOrBlank()) {
+                val jamIsHost = SessionJamBridge.state.value.isHost
                 if (transitionedId == sessionJamRemoteLoadingId) {
                     sessionJamRemoteLoadingId = null
-                } else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                } else if (jamIsHost && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    SessionJamBridge.onHostTrackEnded(transitionedId)
+                } else if (jamIsHost && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                     SessionJamBridge.onUserTrack(transitionedId, exoPlayer.currentPosition.coerceAtLeast(0L))
                 }
             }
@@ -1344,7 +1368,11 @@ class PlaybackService : MediaLibraryService() {
                 // track finish before anything is appended. There will be no
                 // item transition to run the ordinary refill path, so give the
                 // still-enabled empty queue another chance here.
-                refreshAutoplayIfQueueEmpty()
+                if (SessionJamBridge.isJamActive && !SessionJamBridge.state.value.isHost) {
+                    SessionJamBridge.onGuestTrackEnded()
+                } else {
+                    refreshAutoplayIfQueueEmpty()
+                }
             }
         }
 
@@ -2073,6 +2101,24 @@ class PlaybackService : MediaLibraryService() {
         lastRepeatMode = exoPlayer.repeatMode
         exoPlayer.addListener(playbackListener)
         SessionJamBridge.attachPlayer(sessionJamPlayerController)
+        SessionJamBridge.onPrefetchNextTrack = { nextMediaId ->
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val song = withTimeoutOrNull(1_500L) {
+                        YtMusicRepository.trackLinks(nextMediaId).getOrNull()
+                    } ?: Song(
+                        videoId = nextMediaId,
+                        title = nextMediaId,
+                        artist = "",
+                        thumbnailUrl = null,
+                        fromAutoplay = false,
+                    )
+                    AudioCache.prefetchQueue(
+                        listOf(AudioCache.Upcoming(mediaId = nextMediaId, target = TrackMatcher.targetOf(song))),
+                    )
+                }
+            }
+        }
         // After the player exists and before the session is built: the
         // session's wrapper reports the user's actions to it.
         partySync = PartySync(scope) { player }.also { it.start() }
@@ -2109,7 +2155,17 @@ class PlaybackService : MediaLibraryService() {
             SessionJamBridge.state.collect { jam ->
                 val active = jam.active
                 val exo = player
+                if (exo != null) {
+                    exo.pauseAtEndOfMediaItems = active && !jam.isHost
+                }
                 if (!wasSessionJam && active && exo != null) {
+                    crossfade?.cancelAutoMixVisual()
+                    if (!jam.isHost) {
+                        autoplayLoadJob?.cancel()
+                        autoplayLoadJob = null
+                        autoplaySeed = null
+                        cancelPrefetch()
+                    }
                     if (!PartyPersonalQueueStash.hasStash()) {
                         PartyPersonalQueueStash.stashFromPlayer(exo)
                     }
@@ -4063,6 +4119,7 @@ class PlaybackService : MediaLibraryService() {
     private fun loadAutoplayForCurrentTrack() {
         val exoPlayer = player ?: return
         if (isQueueUndoRestoring(exoPlayer)) return
+        if (SessionJamBridge.isJamActive && !SessionJamBridge.state.value.isHost) return
         val party = ListenTogether.state.value
         if (!autoplayEnabled(party) ||
             exoPlayer.repeatMode == Player.REPEAT_MODE_ALL ||
@@ -7345,6 +7402,7 @@ class PlaybackService : MediaLibraryService() {
      * tracks is more than it does anything with, but it decides that, not this.
      */
     private fun prefetchAround(player: ExoPlayer) {
+        if (SessionJamBridge.isJamActive && !SessionJamBridge.state.value.isHost) return
         // Direct Source Stream reads ahead from its own window instead — see
         // [driveDirectWindow]. Anything the ordinary read-ahead had running
         // for the old queue is dropped with it.

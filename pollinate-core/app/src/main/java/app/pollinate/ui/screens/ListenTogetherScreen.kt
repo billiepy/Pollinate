@@ -446,8 +446,12 @@ private fun NowPlayingInTheParty(
     val effectiveDuration = if (durationMs > 0L) durationMs else (activeTrack?.durationMs ?: 0L)
 
     val nothingPlaying = stringResource(R.string.listen_together_nothing_playing)
-    val connection = state.rttMs?.let { stringResource(R.string.listen_together_in_sync, it) }
-        ?: "Connected over Session"
+    val connection = when {
+        state.hostLeft -> "Host left"
+        state.waitingForNextTrack -> "Next track…"
+        else -> state.rttMs?.let { stringResource(R.string.listen_together_in_sync, it) }
+            ?: "Connected over Session"
+    }
 
     SettingsGroup(header = stringResource(R.string.listen_together_now_playing)) {
         SettingsRow(
